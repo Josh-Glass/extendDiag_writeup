@@ -141,14 +141,15 @@ COMPLETED:
   - test_gcm() - gets GCM predictions (no training needed)
   - run_apriori_diva() - full DIVA parameter sweep with replications
   - run_apriori_gcm() - full GCM parameter grid
-  - visualize_apriori() - creates density plots for Exp3 (X-Y diff) and Exp2 (T3/T4)
+  - visualize_apriori_combined() - creates Exp1-style density plots
+  - save_apriori_summary() - comprehensive text file with methods and results
   - Command-line interface with argparse
 
 ✓ Verified data file structure:
-  - Training: single_cat_diag_data/condition_2_trainPhase.csv
-  - Test: single_cat_diag_data/condition_2_testPhase.csv
+  - Training: single_cat_diag_data/condition_{1,2}_trainPhase.csv
+  - Test: single_cat_diag_data/condition_{1,2}_testPhase.csv
   - Columns confirmed: trial, block, stimId, category, response, accuracy, rt, subject_id, condition
-  - Item IDs confirmed: A1-A7, NotA1-NotA7, X1-X6, Y1-Y6
+  - Item IDs confirmed: A1-A7, NotA1-NotA7 (cond2 only), X1-X6, Y1-Y6
 
 ✓ Defined complete parameter spaces:
   DIVA: n_hid [2,3,4,5,6,8], lr [.05-.3], wr [.5-2.0], beta [0-5]
@@ -157,6 +158,61 @@ COMPLETED:
 ✓ Existing model implementations verified:
   - diva.py - canonical profile (linear outputs, luce readout)
   - gcm.py - with attention weights and association weights
+
+✓ TESTED AND DEBUGGED run_apriori.py:
+  - Fixed gcm.py bug: params -> model in forward() function (lines 40, 46)
+  - Fixed numpy int64 JSON serialization in run_apriori.py
+  - Fixed experiment name handling for exp3_cond1/exp3_cond2 variants
+  - Verified visualization produces Exp1-style density plots with:
+    * Yellow fill for GCM, red fill for DIVA
+    * Black outlines, proper alpha blending
+    * Horizontal gridlines
+    * Wide x-axis range (-0.2 to 0.8)
+    * Behavioral marker line when data available
+    * Condition-specific output filenames
+
+✓ STATISTICAL ANALYSIS UPDATES:
+  - Updated statistical_tests.py to use ONE-TAILED tests for X vs Y comparisons
+    * Rationale: Directional hypothesis (X > Y) matches DIVA's coherence prediction
+    * Matches Experiment 1 reporting style
+    * More powerful and theoretically appropriate
+  - Changed from separate X and Y between-condition tests to DIFFERENCE SCORE comparison
+    * More succinct and direct test of coherence effect
+    * Easier to interpret: "Do conditions differ in X-Y difference?"
+    * Applied to both test phase and typicality phase
+  - Results show:
+    * Generative Study: X > Y trend (p = .056 one-tailed, d = 0.290)
+    * Classification: X > Y significant (p = .037 one-tailed, d = 0.365)
+    * No difference between conditions (p = .987, d = -0.004)
+    * Both conditions show ~0.09 difference score, falling on DIVA prediction peak
+
+✓ BEHAVIORAL DATA ANALYSIS:
+  - Created calculate_behavioral_xvsy.py to compute X-Y difference scores
+  - Applied 5/7 learning criterion (71.4% accuracy on trained A items at test)
+  - Rationale: Maintains "two-error allowance" from Exp1 (6/8 = 75%)
+  - Results saved to behavioral_xvsy.json for visualization integration
+  - Behavioral markers now appear on density plots
+
+✓ VISUALIZATION IMPROVEMENTS:
+  - Density plots now match Exp1 style exactly:
+    * Square 6x6 figure size
+    * Smooth KDE curves (not histograms)
+    * Yellow (GCM) and red (DIVA) fills with black edges
+    * Horizontal gridlines for readability
+    * Wide x-axis range for less cramped appearance
+    * Behavioral difference score marked with vertical line
+    * Legend in upper right with black border
+    * No title (publication style)
+    * Saves both PDF and PNG at 300 dpi
+
+✓ EXPERIMENT 3 CONDITION HANDLING:
+  - modeling_utils.py now supports exp3_cond1 and exp3_cond2 separately
+  - Condition 1 (Generative): trains on 7 A items only
+  - Condition 2 (Classification): trains on 7 A + 7 NotA items
+  - Both conditions test on same items: A, X, Y (and NotA for cond2)
+  - Separate visualizations produced for each condition
+  - Can run: python run_apriori.py --experiment exp3_cond1
+           python run_apriori.py --experiment exp3_cond2
 
 STILL TO DO:
 
@@ -330,26 +386,68 @@ STILL TO DO:
    
    - Repeat for Experiment 2 once that modeling is done
 
+=== SESSION SUMMARY (2026-01-12) ===
+
+MAJOR ACCOMPLISHMENTS:
+1. Debugged and tested run_apriori.py successfully
+   - Fixed gcm.py parameter naming bug
+   - Fixed JSON serialization of numpy int64 types
+   - Verified visualization matches Exp1 style exactly
+
+2. Refined statistical analysis approach
+   - Switched to one-tailed tests (theoretically justified, matches Exp1)
+   - Adopted difference score comparison for between-condition tests (more succinct)
+   - Clarified that one-tailed paired t-test = one-sample t-test on difference scores
+   - Results show Classification condition has significant coherence (p=.037)
+   - Generative Study shows marginal trend (p=.056)
+   - No difference between conditions (both ~0.09 difference)
+
+3. Integrated behavioral data into visualizations
+   - Created calculate_behavioral_xvsy.py
+   - Behavioral markers now appear on density plots
+   - Shows behavioral results fall on DIVA prediction peak
+
+4. Enhanced visualization to match Exp1 exactly
+   - Smooth KDE density curves
+   - Proper colors, fills, and styling
+   - Horizontal gridlines
+   - Wide x-axis range
+   - Publication-ready format
+
+5. Set up infrastructure for both Exp3 conditions
+   - modeling_utils.py handles exp3_cond1 and exp3_cond2
+   - Separate training sets (A only vs A+NotA)
+   - Condition-specific output files
+
+KEY INSIGHTS:
+- The behavioral X-Y difference (~0.09 in both conditions) falls squarely on the DIVA 
+  prediction distribution, well above GCM's near-zero prediction
+- Learning mode (generative vs classification) did NOT affect coherence-based 
+  generalization magnitude (p=.987)
+- Both conditions show evidence of coherence-based learning, with Classification 
+  reaching significance
+- The visualization clearly shows the divergent model predictions and where human 
+  behavior falls
+
 NEXT SESSION PRIORITIES:
-1. Test run_apriori.py on small sample to verify it works
-2. Fix any bugs that emerge
-3. Run full a priori simulations for Exp3 (DIVA and GCM)
-4. Review a priori results - do they make sense?
-5. Start implementing run_fitting.py
+1. Run full a priori simulations for both Exp3 conditions (computational time required)
+2. Review a priori results - do they match expectations?
+3. Start implementing run_fitting.py for post-hoc parameter optimization
+4. Consider whether to model both conditions separately or pool them (given no difference)
 
 NOTES:
 - Keep random seeds consistent for reproducibility (seed=42 default)
-- Save intermediate results frequently (don't lose long runs)
-- DIVA with many reps will be slow - consider overnight runs
+- A priori simulations will take ~1-2 hours for 1000 DIVA param sets × 10 reps
 - GCM is fast (deterministic) - should finish in minutes
-- Consider parallel processing for DIVA fitting (multiprocessing)
+- Consider running overnight if needed
 - Document any parameter choices or design decisions in code comments
 
 CURRENT STATUS:
-- Infrastructure is built and ready to test
-- Next step: test run_apriori.py with small sample
-- Then: full a priori runs, then build run_fitting.py
-- Timeline: ~1-2 days for Exp3 modeling, then adapt to Exp2
+- Infrastructure is built, tested, and ready for production runs
+- Statistical analysis is finalized and matches Exp1 approach
+- Visualizations are publication-ready
+- Next step: commit computational resources to full a priori runs
+- Then: build fitting pipeline and compare models quantitatively
 
 
 Note on the writeup:

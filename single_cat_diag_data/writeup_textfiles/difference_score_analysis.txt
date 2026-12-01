@@ -1,0 +1,60 @@
+================================================================================
+DIFFERENCE SCORE ANALYSIS: X - Y
+Analysis Date: 2026-12-01 15:47:08
+================================================================================
+
+Sample Sizes (≥5/7 accuracy on trained items at test):
+  Generative Study Condition: n = 32
+  Classification Condition: n = 26
+
+================================================================================
+ONE-SAMPLE T-TESTS: Difference Score vs Zero
+================================================================================
+
+H0: mean(X - Y) = 0 (no coherence-based generalization)
+H1: mean(X - Y) > 0 (coherence-based generalization)
+
+Generative Study Condition:
+  Mean difference (X - Y): 0.0885
+  SD: 0.3052
+  One-sample t-test: t(31) = 1.641, p = 0.0555 (one-tailed)
+  Cohen's d = 0.290
+  Interpretation: Not significant evidence for coherence-based generalization
+
+Classification Condition:
+  Mean difference (X - Y): 0.0897
+  SD: 0.2460
+  One-sample t-test: t(25) = 1.860, p = 0.0373 (one-tailed)
+  Cohen's d = 0.365
+  Interpretation: Significant evidence for coherence-based generalization
+
+================================================================================
+INDEPENDENT SAMPLES T-TEST: Comparing Conditions
+================================================================================
+
+H0: mean_diff_cond1 = mean_diff_cond2 (no learning mode effect)
+H1: mean_diff_cond1 ≠ mean_diff_cond2 (learning mode affects coherence)
+
+Difference Scores (Generative Study vs Classification):
+  Generative Study mean: 0.0885
+  Classification mean: 0.0897
+  Independent t-test: t(56) = -0.016, p = 0.9871
+  Cohen's d = -0.004
+  Interpretation: Not significant difference between conditions
+
+================================================================================
+SUMMARY
+================================================================================
+
+The difference score (X - Y) directly tests coherence-based generalization:
+  - Positive scores indicate X items (on Alpha diagonal) receive more Alpha
+    responses than Y items (parallel diagonal), consistent with DIVA's
+    coherence-based prediction.
+  - Scores near zero indicate no differentiation between X and Y, consistent
+    with GCM's similarity-based prediction (both equidistant from exemplars).
+
+Results:
+  Evidence for coherence-based generalization was found in the Classification condition only.
+  The conditions did not differ significantly in their difference scores.
+
+================================================================================

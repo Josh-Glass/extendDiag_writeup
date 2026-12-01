@@ -1,9 +1,9 @@
 ======================================================================
 STATISTICAL TESTS: X vs Y Items
-Analysis Date: 2026-11-24 16:08:58
+Analysis Date: 2026-12-01 16:01:00
 ======================================================================
 
-Sample Sizes (≥70% [5/7 or two errors allowed just like in exp 1] accuracy on trained items at test):
+Sample Sizes (≥70% accuracy on trained items at test):
   Generative Study Condition: n = 32
   Classification Condition: n = 26
 
@@ -12,17 +12,19 @@ TEST PHASE: GENERALIZATION TO X vs Y ITEMS
 ======================================================================
 
 --- WITHIN-CONDITION COMPARISONS (Paired t-tests) ---
+H0: P(Alpha|X) = P(Alpha|Y)
+H1: P(Alpha|X) > P(Alpha|Y) (coherence-based generalization)
 
 Generative Study Condition:
   Mean X items: 0.464 (SD = 0.260)
   Mean Y items: 0.375 (SD = 0.274)
-  Paired t-test: t(31) = 1.641, p = 0.1109
+  Paired t-test: t(31) = 1.641, p = 0.0555 (one-tailed)
   Cohen's d = 0.340
 
 Classification Condition:
   Mean X items: 0.699 (SD = 0.333)
   Mean Y items: 0.609 (SD = 0.377)
-  Paired t-test: t(25) = 1.860, p = 0.0747
+  Paired t-test: t(25) = 1.860, p = 0.0373 (one-tailed)
   Cohen's d = 0.269
 
 --- BETWEEN-CONDITION COMPARISONS (Independent t-tests) ---

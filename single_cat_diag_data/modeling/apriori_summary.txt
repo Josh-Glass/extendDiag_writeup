@@ -2,8 +2,8 @@
 A PRIORI MODEL SIMULATIONS SUMMARY
 ================================================================================
 
-Experiment: EXP3_COND1
-Date: 2026-12-01 15:07:00
+Experiment: EXP3_COND2
+Date: 2026-12-01 15:26:35
 
 --------------------------------------------------------------------------------
 METHODS
@@ -37,6 +37,26 @@ GCM:
 RESULTS
 --------------------------------------------------------------------------------
 
-Critical items: T3 and T4 (on Alpha diagonal, near Beta exemplars)
+Critical comparison: P(Alpha|X items) - P(Alpha|Y items)
 
 DIVA predictions:
+  Mean difference: 0.1050
+  SD: 0.0426
+  Median: 0.1088
+  Range: [-0.0663, 0.2481]
+  Proportion showing X > Y: 520/533 (97.6%)
+
+GCM predictions:
+  Mean difference: -0.0376
+  SD: 0.0533
+  Median: -0.0197
+  Range: [-0.2391, 0.0584]
+  Proportion showing X > Y: 56/441 (12.7%)
+
+Interpretation:
+  DIVA predicts coherence-based generalization (X > Y) when the model
+  successfully extracts the diagonal correlation in the Alpha category.
+  GCM predicts similarity-based generalization (X ≈ Y) because both item
+  sets are equidistant from training exemplars under city-block distance.
+
+================================================================================

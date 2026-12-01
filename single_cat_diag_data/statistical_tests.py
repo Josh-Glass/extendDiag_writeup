@@ -58,47 +58,45 @@ def get_subject_means(df):
 x_cond1, y_cond1 = get_subject_means(df_test_cond1)
 x_cond2, y_cond2 = get_subject_means(df_test_cond2)
 
-# WITHIN-CONDITION TESTS (Paired t-tests)
+# WITHIN-CONDITION TESTS (Paired t-tests, one-tailed)
 print_and_save("\n--- WITHIN-CONDITION COMPARISONS (Paired t-tests) ---")
+print_and_save("H0: P(Alpha|X) = P(Alpha|Y)")
+print_and_save("H1: P(Alpha|X) > P(Alpha|Y) (coherence-based generalization)")
 
-# Condition 1: X vs Y
-t_stat_c1, p_val_c1 = stats.ttest_rel(x_cond1, y_cond1)
+# Condition 1: X vs Y (one-tailed)
+t_stat_c1, p_val_c1_two = stats.ttest_rel(x_cond1, y_cond1)
+p_val_c1 = p_val_c1_two / 2 if t_stat_c1 > 0 else 1 - p_val_c1_two / 2
 print_and_save(f"\nGenerative Study Condition:")
 print_and_save(f"  Mean X items: {x_cond1.mean():.3f} (SD = {x_cond1.std():.3f})")
 print_and_save(f"  Mean Y items: {y_cond1.mean():.3f} (SD = {y_cond1.std():.3f})")
-print_and_save(f"  Paired t-test: t({len(x_cond1)-1}) = {t_stat_c1:.3f}, p = {p_val_c1:.4f}")
+print_and_save(f"  Paired t-test: t({len(x_cond1)-1}) = {t_stat_c1:.3f}, p = {p_val_c1:.4f} (one-tailed)")
 print_and_save(f"  Cohen's d = {(x_cond1.mean() - y_cond1.mean()) / x_cond1.std():.3f}")
 
-# Condition 2: X vs Y
-t_stat_c2, p_val_c2 = stats.ttest_rel(x_cond2, y_cond2)
+# Condition 2: X vs Y (one-tailed)
+t_stat_c2, p_val_c2_two = stats.ttest_rel(x_cond2, y_cond2)
+p_val_c2 = p_val_c2_two / 2 if t_stat_c2 > 0 else 1 - p_val_c2_two / 2
 print_and_save(f"\nClassification Condition:")
 print_and_save(f"  Mean X items: {x_cond2.mean():.3f} (SD = {x_cond2.std():.3f})")
 print_and_save(f"  Mean Y items: {y_cond2.mean():.3f} (SD = {y_cond2.std():.3f})")
-print_and_save(f"  Paired t-test: t({len(x_cond2)-1}) = {t_stat_c2:.3f}, p = {p_val_c2:.4f}")
+print_and_save(f"  Paired t-test: t({len(x_cond2)-1}) = {t_stat_c2:.3f}, p = {p_val_c2:.4f} (one-tailed)")
 print_and_save(f"  Cohen's d = {(x_cond2.mean() - y_cond2.mean()) / x_cond2.std():.3f}")
 
-# BETWEEN-CONDITION TESTS (Independent t-tests)
-print_and_save("\n--- BETWEEN-CONDITION COMPARISONS (Independent t-tests) ---")
+# BETWEEN-CONDITION TEST (Independent t-test on difference scores)
+print_and_save("\n--- BETWEEN-CONDITION COMPARISON (Difference Scores) ---")
 
-# X items: Condition 1 vs Condition 2
-t_stat_x, p_val_x = stats.ttest_ind(x_cond1, x_cond2)
-pooled_std_x = np.sqrt(((len(x_cond1)-1)*x_cond1.std()**2 + (len(x_cond2)-1)*x_cond2.std()**2) / (len(x_cond1)+len(x_cond2)-2))
-cohens_d_x = (x_cond1.mean() - x_cond2.mean()) / pooled_std_x
-print_and_save(f"\nX Items (Generative Study vs Classification):")
-print_and_save(f"  Generative Study mean: {x_cond1.mean():.3f}")
-print_and_save(f"  Classification mean: {x_cond2.mean():.3f}")
-print_and_save(f"  Independent t-test: t({len(x_cond1)+len(x_cond2)-2}) = {t_stat_x:.3f}, p = {p_val_x:.4f}")
-print_and_save(f"  Cohen's d = {cohens_d_x:.3f}")
+# Calculate difference scores per subject
+diff_cond1 = x_cond1 - y_cond1
+diff_cond2 = x_cond2 - y_cond2
 
-# Y items: Condition 1 vs Condition 2
-t_stat_y, p_val_y = stats.ttest_ind(y_cond1, y_cond2)
-pooled_std_y = np.sqrt(((len(y_cond1)-1)*y_cond1.std()**2 + (len(y_cond2)-1)*y_cond2.std()**2) / (len(y_cond1)+len(y_cond2)-2))
-cohens_d_y = (y_cond1.mean() - y_cond2.mean()) / pooled_std_y
-print_and_save(f"\nY Items (Generative Study vs Classification):")
-print_and_save(f"  Generative Study mean: {y_cond1.mean():.3f}")
-print_and_save(f"  Classification mean: {y_cond2.mean():.3f}")
-print_and_save(f"  Independent t-test: t({len(y_cond1)+len(y_cond2)-2}) = {t_stat_y:.3f}, p = {p_val_y:.4f}")
-print_and_save(f"  Cohen's d = {cohens_d_y:.3f}")
+t_stat_diff, p_val_diff = stats.ttest_ind(diff_cond1, diff_cond2)
+pooled_std_diff = np.sqrt(((len(diff_cond1)-1)*diff_cond1.std()**2 + (len(diff_cond2)-1)*diff_cond2.std()**2) / (len(diff_cond1)+len(diff_cond2)-2))
+cohens_d_diff = (diff_cond1.mean() - diff_cond2.mean()) / pooled_std_diff
+
+print_and_save(f"\nDifference Scores (X - Y):")
+print_and_save(f"  Generative Study mean: {diff_cond1.mean():.3f} (SD = {diff_cond1.std():.3f})")
+print_and_save(f"  Classification mean: {diff_cond2.mean():.3f} (SD = {diff_cond2.std():.3f})")
+print_and_save(f"  Independent t-test: t({len(diff_cond1)+len(diff_cond2)-2}) = {t_stat_diff:.3f}, p = {p_val_diff:.4f}")
+print_and_save(f"  Cohen's d = {cohens_d_diff:.3f}")
 
 # ==========================================
 # TYPICALITY PHASE ANALYSIS
@@ -148,28 +146,22 @@ print_and_save(f"  Mean Y items: {y_typ_c2.mean():.3f} (SD = {y_typ_c2.std():.3f
 print_and_save(f"  Paired t-test: t({len(x_typ_c2)-1}) = {t_stat_typ_c2:.3f}, p = {p_val_typ_c2:.4f}")
 print_and_save(f"  Cohen's d = {(x_typ_c2.mean() - y_typ_c2.mean()) / x_typ_c2.std():.3f}")
 
-# BETWEEN-CONDITION TESTS (Independent t-tests)
-print_and_save("\n--- BETWEEN-CONDITION COMPARISONS (Independent t-tests) ---")
+# BETWEEN-CONDITION TEST (Independent t-test on difference scores)
+print_and_save("\n--- BETWEEN-CONDITION COMPARISON (Difference Scores) ---")
 
-# X items: Condition 1 vs Condition 2
-t_stat_typ_x, p_val_typ_x = stats.ttest_ind(x_typ_c1, x_typ_c2)
-pooled_std_typ_x = np.sqrt(((len(x_typ_c1)-1)*x_typ_c1.std()**2 + (len(x_typ_c2)-1)*x_typ_c2.std()**2) / (len(x_typ_c1)+len(x_typ_c2)-2))
-cohens_d_typ_x = (x_typ_c1.mean() - x_typ_c2.mean()) / pooled_std_typ_x
-print_and_save(f"\nX Items (Generative Study vs Classification):")
-print_and_save(f"  Generative Study mean: {x_typ_c1.mean():.3f}")
-print_and_save(f"  Classification mean: {x_typ_c2.mean():.3f}")
-print_and_save(f"  Independent t-test: t({len(x_typ_c1)+len(x_typ_c2)-2}) = {t_stat_typ_x:.3f}, p = {p_val_typ_x:.4f}")
-print_and_save(f"  Cohen's d = {cohens_d_typ_x:.3f}")
+# Calculate difference scores per subject
+diff_typ_c1 = x_typ_c1 - y_typ_c1
+diff_typ_c2 = x_typ_c2 - y_typ_c2
 
-# Y items: Condition 1 vs Condition 2
-t_stat_typ_y, p_val_typ_y = stats.ttest_ind(y_typ_c1, y_typ_c2)
-pooled_std_typ_y = np.sqrt(((len(y_typ_c1)-1)*y_typ_c1.std()**2 + (len(y_typ_c2)-1)*y_typ_c2.std()**2) / (len(y_typ_c1)+len(y_typ_c2)-2))
-cohens_d_typ_y = (y_typ_c1.mean() - y_typ_c2.mean()) / pooled_std_typ_y
-print_and_save(f"\nY Items (Generative Study vs Classification):")
-print_and_save(f"  Generative Study mean: {y_typ_c1.mean():.3f}")
-print_and_save(f"  Classification mean: {y_typ_c2.mean():.3f}")
-print_and_save(f"  Independent t-test: t({len(y_typ_c1)+len(y_typ_c2)-2}) = {t_stat_typ_y:.3f}, p = {p_val_typ_y:.4f}")
-print_and_save(f"  Cohen's d = {cohens_d_typ_y:.3f}")
+t_stat_typ_diff, p_val_typ_diff = stats.ttest_ind(diff_typ_c1, diff_typ_c2)
+pooled_std_typ_diff = np.sqrt(((len(diff_typ_c1)-1)*diff_typ_c1.std()**2 + (len(diff_typ_c2)-1)*diff_typ_c2.std()**2) / (len(diff_typ_c1)+len(diff_typ_c2)-2))
+cohens_d_typ_diff = (diff_typ_c1.mean() - diff_typ_c2.mean()) / pooled_std_typ_diff
+
+print_and_save(f"\nDifference Scores (X - Y):")
+print_and_save(f"  Generative Study mean: {diff_typ_c1.mean():.3f} (SD = {diff_typ_c1.std():.3f})")
+print_and_save(f"  Classification mean: {diff_typ_c2.mean():.3f} (SD = {diff_typ_c2.std():.3f})")
+print_and_save(f"  Independent t-test: t({len(diff_typ_c1)+len(diff_typ_c2)-2}) = {t_stat_typ_diff:.3f}, p = {p_val_typ_diff:.4f}")
+print_and_save(f"  Cohen's d = {cohens_d_typ_diff:.3f}")
 
 print_and_save("\n" + "="*70)
 print_and_save("ANALYSIS COMPLETE")

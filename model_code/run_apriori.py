@@ -322,12 +322,11 @@ def visualize_apriori_combined(diva_results, gcm_results, experiment, output_dir
         # Create smooth density curves using KDE - Exp1 style
         fig, ax = plt.subplots(figsize=(6, 6))
         
-        # Set up x-axis range with extra padding
+        # Set up x-axis range - wide view to match Exp1 style, but expand if data exceeds it
         data_min = min(gcm_diff.min(), diva_diff.min())
         data_max = max(gcm_diff.max(), diva_diff.max())
-        data_range = data_max - data_min
-        x_min = data_min - 0.15 * data_range  # 15% padding on left
-        x_max = data_max + 0.15 * data_range  # 15% padding on right
+        x_min = min(-0.2, data_min - 0.05)
+        x_max = max(0.8, data_max + 0.05)
         x_range = np.linspace(x_min, x_max, 300)
         
         # GCM density (yellow fill, black edge)
@@ -557,7 +556,7 @@ def save_apriori_summary(diva_results, gcm_results, summary_stats, experiment, o
         f.write("RESULTS\n")
         f.write("-" * 80 + "\n\n")
         
-        if experiment == 'exp3':
+        if experiment.startswith('exp3'):  # exp3, exp3_cond1, exp3_cond2
             f.write("Critical comparison: P(Alpha|X items) - P(Alpha|Y items)\n\n")
             
             f.write("DIVA predictions:\n")
