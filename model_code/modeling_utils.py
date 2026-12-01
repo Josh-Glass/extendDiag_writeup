@@ -23,7 +23,7 @@ def load_experiment_config(experiment):
     """Load experiment-specific configuration.
     
     Args:
-        experiment: 'exp2' (globloc) or 'exp3' (single_cat_diag)
+        experiment: 'exp2' (globloc), 'exp3_cond1' (generative), or 'exp3_cond2' (classification)
     
     Returns:
         dict with keys:
@@ -34,8 +34,40 @@ def load_experiment_config(experiment):
             - n_features: number of stimulus features
             - n_categories: number of categories
             - category_labels: list of category names
+            - condition: condition number (for exp3)
     """
-    if experiment == 'exp3':
+    if experiment == 'exp3_cond1':
+        return {
+            'train_data_path': 'single_cat_diag_data/condition_1_trainPhase.csv',
+            'test_data_path': 'single_cat_diag_data/condition_1_testPhase.csv',
+            'stimuli_coords': {
+                # Training items (A only - generative condition)
+                'A': np.array([
+                    [.250, .050], [.325, .125], [.400, .200], 
+                    [.475, .275], [.550, .350], [.625, .425], [.700, .500]
+                ]),
+                # X items: on Alpha diagonal (critical for coherence)
+                'X': np.array([
+                    [.8, .7], [.9, .8], [1.0, .9],  # Diag 1 (closest, 3 items)
+                    [.9, .7], [1.0, .8],            # Diag 2 (2 items)
+                    [1.0, .7]                       # Diag 3 (corner, 1 item)
+                ]),
+                # Y items: parallel diagonal (control for correlation strength)
+                'Y': np.array([
+                    [.7, .8], [.8, .9], [.9, 1.0],  # Diag 1 (closest, 3 items)
+                    [.7, .9], [.8, 1.0],            # Diag 2 (2 items)
+                    [.7, 1.0]                       # Diag 3 (corner, 1 item)
+                ])
+            },
+            'critical_items': ['X1', 'X2', 'X3', 'X4', 'X5', 'X6',
+                             'Y1', 'Y2', 'Y3', 'Y4', 'Y5', 'Y6'],
+            'n_features': 2,
+            'n_categories': 1,  # Only A category in training
+            'category_labels': ['a'],
+            'condition': 1
+        }
+    
+    elif experiment == 'exp3_cond2':
         return {
             'train_data_path': 'single_cat_diag_data/condition_2_trainPhase.csv',
             'test_data_path': 'single_cat_diag_data/condition_2_testPhase.csv',
@@ -66,8 +98,13 @@ def load_experiment_config(experiment):
                              'Y1', 'Y2', 'Y3', 'Y4', 'Y5', 'Y6'],
             'n_features': 2,
             'n_categories': 2,
-            'category_labels': ['a', 'NotA']  # As used in data files
+            'category_labels': ['a', 'NotA'],  # As used in data files
+            'condition': 2
         }
+    
+    elif experiment == 'exp3':
+        # Default to condition 2 for backward compatibility
+        return load_experiment_config('exp3_cond2')
     
     elif experiment == 'exp2':
         return {
@@ -175,7 +212,7 @@ def prepare_stimuli_for_models(experiment):
     """Convert stimulus coordinates to model-ready format.
     
     Args:
-        experiment: 'exp2' or 'exp3'
+        experiment: 'exp2', 'exp3', 'exp3_cond1', or 'exp3_cond2'
     
     Returns:
         dict with keys:
@@ -189,7 +226,19 @@ def prepare_stimuli_for_models(experiment):
     coords = config['stimuli_coords']
     
     # Prepare training data
-    if experiment == 'exp3':
+    if experiment == 'exp3_cond1':
+        # Generative condition: only A items in training
+        train_a = coords['A']
+        train_stimuli = train_a
+        train_labels = np.array([0] * len(train_a))
+        
+        # Test stimuli: trained items + X + Y
+        test_stimuli = np.vstack([train_a, coords['X'], coords['Y']])
+        test_ids = ([f'A{i+1}' for i in range(len(train_a))] +
+                   [f'X{i+1}' for i in range(len(coords['X']))] +
+                   [f'Y{i+1}' for i in range(len(coords['Y']))])
+        
+    elif experiment == 'exp3_cond2' or experiment == 'exp3':
         train_a = coords['A']
         train_nota = coords['NotA']
         train_stimuli = np.vstack([train_a, train_nota])

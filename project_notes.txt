@@ -1,18 +1,20 @@
 TODO:
 
 1. finish analysis of experiment 3 (single cat diag)
---NOTE major priority, we need to double check that the learning criterion and learnign curve code is working correctly
-we are losing a lot of subjects and performance is very poor, we need to double check that the code is working as intended.
-we should also report average and SD measures for learning and test performance (on trained items), save to text file for later use in writeup
-we need a good justification for the cutoff criterion whatever we decide on. in exp 1 the criterion was 6/8 by the last block of training. 
-we should probably have fairly consistent criteria across exps right? here is a sample of the trainng data structure to check against the code:
+-- analysis is done except for the model simulations (plan below)
+-- but also it occurs to me that we should probably look for subprofiles of behavior in the data, but let's finish the simulation set up first and
+then we can go back and check for subprofiles somehow, and adjust the analysis and simulation if needed (if we find and decisive subprofiles)
+-- or we coul argue that sample size didn't allow for good sub profile analysis (idk about that, because we look for them in exp 2)
+
+
+--here is a sample of the trainng data structure to check against the code:
 trial,block,stimId,category,response,accuracy,rt,subject_id,condition
 0,0,A4,a,NotA,False,3056,2173,2
 1,0,A5,a,a,True,1741,2173,2
 2,0,A1,a,a,True,2577,2173,2
 3,0,A3,a,a,True,1260,2173,2
 
-and here is a sample of test phase data:
+--and here is a sample of test phase data:
 trial,block,stimId,category,response,accuracy,rt,subject_id,condition
 0,0,NotA5,NotA,NotA,True,2024,2173,2
 1,0,NotA1,NotA,NotA,True,2552,2173,2

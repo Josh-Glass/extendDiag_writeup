@@ -37,7 +37,7 @@ def pdist(a1, a2, r, **kwargs):
 ## "forward pass"
 def forward(model, inputs, exemplars, c, r):
 
-    distances = pdist(inputs, exemplars, r, attention_weights = params['attention_weights'])
+    distances = pdist(inputs, exemplars, r, attention_weights = model['attention_weights'])
 
     # exemplar layer activations
     hidden_activation = np.exp(
@@ -46,7 +46,7 @@ def forward(model, inputs, exemplars, c, r):
     # class predictions (luce-choiced)
     output_activation = np.matmul(
             hidden_activation,
-            params['association_weights']
+            model['association_weights']
         )
 
     return [hidden_activation, output_activation]

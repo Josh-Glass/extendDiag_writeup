@@ -212,13 +212,16 @@ def run_apriori_diva(experiment, n_samples=500, n_reps=10, seed=42):
         # Average across replications
         avg_probs = np.mean(rep_probs, axis=0)
         
-        # Store results
+        # Store results (convert numpy types to Python types for JSON)
+        param_set_json = {k: int(v) if isinstance(v, (np.integer, np.int64)) else float(v) 
+                         for k, v in param_set.items()}
+        
         for i, item_id in enumerate(stim_data['test_ids']):
             results.append({
                 'item_id': item_id,
                 'p_cat0': float(avg_probs[i, 0]),
                 'p_cat1': float(avg_probs[i, 1]),
-                **param_set
+                **param_set_json
             })
     
     return {
@@ -255,13 +258,16 @@ def run_apriori_gcm(experiment, seed=42):
                         stim_data['test_stimuli'],
                         param_set)
         
-        # Store results
+        # Store results (convert numpy types to Python types for JSON)
+        param_set_json = {k: int(v) if isinstance(v, (np.integer, np.int64)) else float(v) 
+                         for k, v in param_set.items()}
+        
         for i, item_id in enumerate(stim_data['test_ids']):
             results.append({
                 'item_id': item_id,
                 'p_cat0': float(probs[i, 0]),
                 'p_cat1': float(probs[i, 1]),
-                **param_set
+                **param_set_json
             })
     
     return {
@@ -276,71 +282,328 @@ def run_apriori_gcm(experiment, seed=42):
 # VISUALIZATION
 # ============================================================================
 
-def visualize_apriori(results, experiment, output_dir):
-    """Create visualization of a priori predictions.
+def visualize_apriori_combined(diva_results, gcm_results, experiment, output_dir):
+    """Create Exp1-style visualization with both models overlaid.
     
     Args:
-        results: dict from run_apriori_*
-        experiment: 'exp2' or 'exp3'
+        diva_results: dict from run_apriori_diva
+        gcm_results: dict from run_apriori_gcm
+        experiment: 'exp2', 'exp3', 'exp3_cond1', or 'exp3_cond2'
         output_dir: where to save plots
+    
+    Returns:
+        dict with summary statistics for text file
     """
     import pandas as pd
+    from scipy import stats
     
     config = load_experiment_config(experiment)
     critical_items = config['critical_items']
     
-    df = pd.DataFrame(results['predictions'])
-    
     # For exp3: compute X - Y difference score
-    if experiment == 'exp3':
+    if experiment.startswith('exp3'):
         x_items = [i for i in critical_items if i.startswith('X')]
         y_items = [i for i in critical_items if i.startswith('Y')]
         
-        # Get mean p(Alpha) for X and Y items per parameter set
-        if results['model'] == 'diva':
-            group_cols = ['n_hid', 'lr', 'wr', 'beta']
-        else:
-            group_cols = ['c', 'phi', 'w1']
+        # Process DIVA results
+        diva_df = pd.DataFrame(diva_results['predictions'])
+        diva_group_cols = ['n_hid', 'lr', 'wr', 'beta']
+        diva_x = diva_df[diva_df['item_id'].isin(x_items)].groupby(diva_group_cols)['p_cat0'].mean()
+        diva_y = diva_df[diva_df['item_id'].isin(y_items)].groupby(diva_group_cols)['p_cat0'].mean()
+        diva_diff = (diva_x - diva_y).values
         
-        x_df = df[df['item_id'].isin(x_items)].groupby(group_cols)['p_cat0'].mean()
-        y_df = df[df['item_id'].isin(y_items)].groupby(group_cols)['p_cat0'].mean()
-        diff_scores = (x_df - y_df).reset_index(name='x_minus_y')
+        # Process GCM results
+        gcm_df = pd.DataFrame(gcm_results['predictions'])
+        gcm_group_cols = ['c', 'phi', 'w1']
+        gcm_x = gcm_df[gcm_df['item_id'].isin(x_items)].groupby(gcm_group_cols)['p_cat0'].mean()
+        gcm_y = gcm_df[gcm_df['item_id'].isin(y_items)].groupby(gcm_group_cols)['p_cat0'].mean()
+        gcm_diff = (gcm_x - gcm_y).values
         
-        # Plot distribution
-        fig, ax = plt.subplots(figsize=(8, 6))
-        ax.hist(diff_scores['x_minus_y'], bins=50, edgecolor='black', alpha=0.7)
-        ax.axvline(0, color='red', linestyle='--', label='No difference')
-        ax.set_xlabel('P(Alpha|X) - P(Alpha|Y)')
-        ax.set_ylabel('Frequency')
-        ax.set_title(f'{results["model"].upper()} A Priori: X vs Y Difference')
-        ax.legend()
+        # Create smooth density curves using KDE - Exp1 style
+        fig, ax = plt.subplots(figsize=(6, 6))
+        
+        # Set up x-axis range with extra padding
+        data_min = min(gcm_diff.min(), diva_diff.min())
+        data_max = max(gcm_diff.max(), diva_diff.max())
+        data_range = data_max - data_min
+        x_min = data_min - 0.15 * data_range  # 15% padding on left
+        x_max = data_max + 0.15 * data_range  # 15% padding on right
+        x_range = np.linspace(x_min, x_max, 300)
+        
+        # GCM density (yellow fill, black edge)
+        gcm_kde = stats.gaussian_kde(gcm_diff)
+        gcm_density = gcm_kde(x_range)
+        ax.fill_between(x_range, 0, gcm_density, 
+                       facecolor='yellow', edgecolor='black', 
+                       linewidth=2, label='GCM', alpha=1.0)
+        
+        # DIVA density (red fill, black edge)
+        diva_kde = stats.gaussian_kde(diva_diff)
+        diva_density = diva_kde(x_range)
+        ax.fill_between(x_range, 0, diva_density,
+                       facecolor='red', edgecolor='black',
+                       linewidth=2, label='DIVA', alpha=0.7)
+        
+        # Add vertical line for behavioral result (if available)
+        import json
+        behavioral_file = 'single_cat_diag_data/behavioral_xvsy.json'
+        try:
+            with open(behavioral_file, 'r') as f:
+                behavioral_data = json.load(f)
+            
+            # Determine which condition to use based on experiment
+            if experiment == 'exp3_cond1':
+                cond_key = 'condition_1'
+            elif experiment == 'exp3_cond2':
+                cond_key = 'condition_2'
+            else:
+                cond_key = 'condition_2'  # Default to classification
+            
+            behavioral_diff = behavioral_data[cond_key]['mean_diff']
+            
+            ax.axvline(behavioral_diff, color='black', linestyle='-', linewidth=2)
+            ax.text(behavioral_diff, ax.get_ylim()[1] * 0.5, 'Behavioral',
+                   rotation=90, va='bottom', ha='right', fontsize=11)
+        except (FileNotFoundError, KeyError) as e:
+            print(f"Warning: Could not load behavioral data ({e}), skipping marker")
+        
+        # Styling to match Exp1
+        ax.set_xlim(x_min, x_max)
+        ax.set_ylim(0, max(gcm_density.max(), diva_density.max()) * 1.1)
+        ax.set_xlabel('Difference Score (X − Y)', fontsize=14)
+        ax.set_ylabel('Density', fontsize=14)
+        ax.legend(loc='upper right', fontsize=12, frameon=True, 
+                 fancybox=False, edgecolor='black')
+        
+        # Add horizontal gridlines
+        ax.yaxis.grid(True, linestyle='-', alpha=0.3, linewidth=0.5, color='gray')
+        ax.set_axisbelow(True)  # Put gridlines behind data
+        
+        # Remove top and right spines
+        ax.spines['top'].set_visible(False)
+        ax.spines['right'].set_visible(False)
+        ax.spines['left'].set_linewidth(1.5)
+        ax.spines['bottom'].set_linewidth(1.5)
+        
+        # Adjust tick parameters
+        ax.tick_params(axis='both', which='major', labelsize=12, width=1.5)
+        
+        # Tight layout
+        plt.tight_layout()
         
         output_path = Path(output_dir)
         output_path.mkdir(parents=True, exist_ok=True)
-        fig.savefig(output_path / f'apriori_{results["model"]}_xvsy.pdf', bbox_inches='tight')
-        fig.savefig(output_path / f'apriori_{results["model"]}_xvsy.png', dpi=300, bbox_inches='tight')
+        
+        # Save with condition-specific filename
+        if experiment == 'exp3_cond1':
+            suffix = '_cond1'
+        elif experiment == 'exp3_cond2':
+            suffix = '_cond2'
+        else:
+            suffix = ''
+        
+        fig.savefig(output_path / f'apriori_combined_xvsy{suffix}.pdf', bbox_inches='tight')
+        fig.savefig(output_path / f'apriori_combined_xvsy{suffix}.png', dpi=300, bbox_inches='tight')
         plt.close()
         
-    # For exp2: plot T3 and T4 separately
-    else:
-        fig, axes = plt.subplots(1, 2, figsize=(12, 5))
+        # Return summary stats for text file
+        summary = {
+            'diva': {
+                'mean_diff': float(diva_diff.mean()),
+                'sd_diff': float(diva_diff.std()),
+                'median_diff': float(np.median(diva_diff)),
+                'min_diff': float(diva_diff.min()),
+                'max_diff': float(diva_diff.max()),
+                'n_positive': int((diva_diff > 0).sum()),
+                'n_total': len(diva_diff)
+            },
+            'gcm': {
+                'mean_diff': float(gcm_diff.mean()),
+                'sd_diff': float(gcm_diff.std()),
+                'median_diff': float(np.median(gcm_diff)),
+                'min_diff': float(gcm_diff.min()),
+                'max_diff': float(gcm_diff.max()),
+                'n_positive': int((gcm_diff > 0).sum()),
+                'n_total': len(gcm_diff)
+            }
+        }
+        
+    else:  # exp2
+        # For exp2: create side-by-side plots for T3 and T4
+        fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+        
+        diva_df = pd.DataFrame(diva_results['predictions'])
+        gcm_df = pd.DataFrame(gcm_results['predictions'])
         
         for ax, item in zip(axes, ['T3', 'T4']):
-            item_df = df[df['item_id'] == item]
-            ax.hist(item_df['p_cat0'], bins=50, edgecolor='black', alpha=0.7)
-            ax.axvline(0.5, color='red', linestyle='--', label='Chance')
-            ax.set_xlabel('P(Alpha)')
-            ax.set_ylabel('Frequency')
-            ax.set_title(f'{results["model"].upper()}: {item}')
-            ax.legend()
+            diva_item = diva_df[diva_df['item_id'] == item]['p_cat0'].values
+            gcm_item = gcm_df[gcm_df['item_id'] == item]['p_cat0'].values
+            
+            # Set up x-axis range with padding
+            data_min = min(gcm_item.min(), diva_item.min())
+            data_max = max(gcm_item.max(), diva_item.max())
+            data_range = data_max - data_min
+            x_min = max(0, data_min - 0.15 * data_range)
+            x_max = min(1, data_max + 0.15 * data_range)
+            x_range = np.linspace(x_min, x_max, 200)
+            
+            # GCM density (yellow)
+            gcm_kde = stats.gaussian_kde(gcm_item)
+            gcm_density = gcm_kde(x_range)
+            ax.fill_between(x_range, 0, gcm_density, 
+                           facecolor='yellow', edgecolor='black',
+                           linewidth=2, label='GCM', alpha=1.0)
+            
+            # DIVA density (red)
+            diva_kde = stats.gaussian_kde(diva_item)
+            diva_density = diva_kde(x_range)
+            ax.fill_between(x_range, 0, diva_density,
+                           facecolor='red', edgecolor='black',
+                           linewidth=2, label='DIVA', alpha=0.7)
+            
+            ax.axvline(0.5, color='black', linestyle='--', linewidth=1, alpha=0.5)
+            ax.set_xlim(x_min, x_max)
+            ax.set_xlabel('P(Alpha)', fontsize=12)
+            ax.set_ylabel('Density', fontsize=12)
+            ax.set_title(f'{item}', fontsize=14)
+            ax.legend(loc='upper right', fontsize=11, frameon=True,
+                     fancybox=False, edgecolor='black')
+            
+            # Add horizontal gridlines
+            ax.yaxis.grid(True, linestyle='-', alpha=0.3, linewidth=0.5, color='gray')
+            ax.set_axisbelow(True)
+            
+            ax.spines['top'].set_visible(False)
+            ax.spines['right'].set_visible(False)
+            ax.spines['left'].set_linewidth(1.5)
+            ax.spines['bottom'].set_linewidth(1.5)
+            ax.tick_params(axis='both', which='major', labelsize=12, width=1.5)
         
         output_path = Path(output_dir)
         output_path.mkdir(parents=True, exist_ok=True)
-        fig.savefig(output_path / f'apriori_{results["model"]}_critical.pdf', bbox_inches='tight')
-        fig.savefig(output_path / f'apriori_{results["model"]}_critical.png', dpi=300, bbox_inches='tight')
+        fig.savefig(output_path / 'apriori_combined_critical.pdf', bbox_inches='tight')
+        fig.savefig(output_path / 'apriori_combined_critical.png', dpi=300, bbox_inches='tight')
         plt.close()
+        
+        summary = {
+            'diva': {
+                'T3_mean': float(diva_df[diva_df['item_id'] == 'T3']['p_cat0'].mean()),
+                'T4_mean': float(diva_df[diva_df['item_id'] == 'T4']['p_cat0'].mean()),
+            },
+            'gcm': {
+                'T3_mean': float(gcm_df[gcm_df['item_id'] == 'T3']['p_cat0'].mean()),
+                'T4_mean': float(gcm_df[gcm_df['item_id'] == 'T4']['p_cat0'].mean()),
+            }
+        }
     
     print(f"Plots saved to: {output_dir}")
+    return summary
+
+
+def save_apriori_summary(diva_results, gcm_results, summary_stats, experiment, output_dir):
+    """Save text file with simulation methods and results.
+    
+    Args:
+        diva_results: dict from run_apriori_diva
+        gcm_results: dict from run_apriori_gcm
+        summary_stats: dict from visualize_apriori_combined
+        experiment: 'exp2' or 'exp3'
+        output_dir: where to save
+    """
+    from datetime import datetime
+    
+    output_path = Path(output_dir)
+    output_path.mkdir(parents=True, exist_ok=True)
+    
+    with open(output_path / 'apriori_summary.txt', 'w') as f:
+        f.write("=" * 80 + "\n")
+        f.write("A PRIORI MODEL SIMULATIONS SUMMARY\n")
+        f.write("=" * 80 + "\n\n")
+        
+        f.write(f"Experiment: {experiment.upper()}\n")
+        f.write(f"Date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n")
+        
+        f.write("-" * 80 + "\n")
+        f.write("METHODS\n")
+        f.write("-" * 80 + "\n\n")
+        
+        # DIVA methods
+        f.write("DIVA:\n")
+        f.write(f"  Parameter sampling: Random sampling from parameter space\n")
+        f.write(f"  Number of parameter sets: {diva_results['n_samples']}\n")
+        f.write(f"  Replications per set: {diva_results['n_reps']}\n")
+        f.write(f"  Random seed: {diva_results['seed']}\n")
+        f.write(f"  Parameter space:\n")
+        for param, values in DIVA_PARAM_SPACE.items():
+            f.write(f"    {param}: {values}\n")
+        f.write(f"  Training: 32 epochs, random order per epoch\n")
+        f.write(f"  Total simulations: {diva_results['n_samples']} sets × {diva_results['n_reps']} reps = "
+                f"{diva_results['n_samples'] * diva_results['n_reps']}\n\n")
+        
+        # GCM methods
+        f.write("GCM:\n")
+        f.write(f"  Parameter sampling: Full grid search\n")
+        f.write(f"  Number of parameter sets: {gcm_results['n_samples']}\n")
+        f.write(f"  Random seed: {gcm_results['seed']} (deterministic model)\n")
+        f.write(f"  Parameter space:\n")
+        for param, values in GCM_PARAM_SPACE.items():
+            if param == 'w1':
+                f.write(f"    {param}: 9 values from 0.1 to 0.9\n")
+            else:
+                f.write(f"    {param}: {values}\n")
+        f.write(f"  Distance metric: City-block (r=1)\n\n")
+        
+        f.write("-" * 80 + "\n")
+        f.write("RESULTS\n")
+        f.write("-" * 80 + "\n\n")
+        
+        if experiment == 'exp3':
+            f.write("Critical comparison: P(Alpha|X items) - P(Alpha|Y items)\n\n")
+            
+            f.write("DIVA predictions:\n")
+            f.write(f"  Mean difference: {summary_stats['diva']['mean_diff']:.4f}\n")
+            f.write(f"  SD: {summary_stats['diva']['sd_diff']:.4f}\n")
+            f.write(f"  Median: {summary_stats['diva']['median_diff']:.4f}\n")
+            f.write(f"  Range: [{summary_stats['diva']['min_diff']:.4f}, "
+                   f"{summary_stats['diva']['max_diff']:.4f}]\n")
+            f.write(f"  Proportion showing X > Y: "
+                   f"{summary_stats['diva']['n_positive']}/{summary_stats['diva']['n_total']} "
+                   f"({100*summary_stats['diva']['n_positive']/summary_stats['diva']['n_total']:.1f}%)\n\n")
+            
+            f.write("GCM predictions:\n")
+            f.write(f"  Mean difference: {summary_stats['gcm']['mean_diff']:.4f}\n")
+            f.write(f"  SD: {summary_stats['gcm']['sd_diff']:.4f}\n")
+            f.write(f"  Median: {summary_stats['gcm']['median_diff']:.4f}\n")
+            f.write(f"  Range: [{summary_stats['gcm']['min_diff']:.4f}, "
+                   f"{summary_stats['gcm']['max_diff']:.4f}]\n")
+            f.write(f"  Proportion showing X > Y: "
+                   f"{summary_stats['gcm']['n_positive']}/{summary_stats['gcm']['n_total']} "
+                   f"({100*summary_stats['gcm']['n_positive']/summary_stats['gcm']['n_total']:.1f}%)\n\n")
+            
+            f.write("Interpretation:\n")
+            f.write("  DIVA predicts coherence-based generalization (X > Y) when the model\n")
+            f.write("  successfully extracts the diagonal correlation in the Alpha category.\n")
+            f.write("  GCM predicts similarity-based generalization (X ≈ Y) because both item\n")
+            f.write("  sets are equidistant from training exemplars under city-block distance.\n\n")
+        
+        else:  # exp2
+            f.write("Critical items: T3 and T4 (on Alpha diagonal, near Beta exemplars)\n\n")
+            
+            f.write("DIVA predictions:\n")
+            f.write(f"  T3 mean P(Alpha): {summary_stats['diva']['T3_mean']:.4f}\n")
+            f.write(f"  T4 mean P(Alpha): {summary_stats['diva']['T4_mean']:.4f}\n\n")
+            
+            f.write("GCM predictions:\n")
+            f.write(f"  T3 mean P(Alpha): {summary_stats['gcm']['T3_mean']:.4f}\n")
+            f.write(f"  T4 mean P(Alpha): {summary_stats['gcm']['T4_mean']:.4f}\n\n")
+            
+            f.write("Interpretation:\n")
+            f.write("  DIVA may predict Alpha responses if it extracts the diagonal correlation.\n")
+            f.write("  GCM predicts Beta responses based on proximity to Beta exemplars.\n\n")
+        
+        f.write("=" * 80 + "\n")
+    
+    print(f"Summary saved to: {output_path / 'apriori_summary.txt'}")
 
 
 # ============================================================================
@@ -350,11 +613,12 @@ def visualize_apriori(results, experiment, output_dir):
 def main():
     parser = argparse.ArgumentParser(description='Run a priori model simulations')
     parser.add_argument('--experiment', type=str, required=True,
-                       choices=['exp2', 'exp3'],
+                       choices=['exp2', 'exp3', 'exp3_cond1', 'exp3_cond2'],
                        help='Which experiment to simulate')
-    parser.add_argument('--model', type=str, required=True,
-                       choices=['diva', 'gcm'],
-                       help='Which model to simulate')
+    parser.add_argument('--model', type=str, required=False,
+                       choices=['diva', 'gcm', 'both'],
+                       default='both',
+                       help='Which model to simulate (default: both)')
     parser.add_argument('--n_samples', type=int, default=500,
                        help='Number of parameter sets (DIVA only)')
     parser.add_argument('--n_reps', type=int, default=10,
@@ -368,24 +632,38 @@ def main():
     
     # Set output directory
     if args.output_dir is None:
-        exp_dir = 'single_cat_diag_data' if args.experiment == 'exp3' else 'globloc_data'
+        if args.experiment.startswith('exp3'):
+            exp_dir = 'single_cat_diag_data'
+        else:
+            exp_dir = 'globloc_data'
         args.output_dir = f'{exp_dir}/modeling'
     
-    # Run simulation
-    print(f"\nRunning a priori {args.model.upper()} simulation for {args.experiment}...")
+    # Run simulations
+    print(f"\nRunning a priori simulations for {args.experiment}...")
     
-    if args.model == 'diva':
-        results = run_apriori_diva(args.experiment, args.n_samples, 
-                                  args.n_reps, args.seed)
-    else:
-        results = run_apriori_gcm(args.experiment, args.seed)
+    diva_results = None
+    gcm_results = None
     
-    # Save results
-    save_results(results, args.experiment, args.output_dir,
-                f'apriori_{args.model}')
+    if args.model in ['diva', 'both']:
+        print(f"\nRunning DIVA simulation...")
+        diva_results = run_apriori_diva(args.experiment, args.n_samples, 
+                                       args.n_reps, args.seed)
+        save_results(diva_results, args.experiment, args.output_dir,
+                    'apriori_diva')
     
-    # Visualize
-    visualize_apriori(results, args.experiment, args.output_dir)
+    if args.model in ['gcm', 'both']:
+        print(f"\nRunning GCM simulation...")
+        gcm_results = run_apriori_gcm(args.experiment, args.seed)
+        save_results(gcm_results, args.experiment, args.output_dir,
+                    'apriori_gcm')
+    
+    # Create combined visualization and summary if both models were run
+    if args.model == 'both':
+        print(f"\nCreating combined visualization...")
+        summary_stats = visualize_apriori_combined(diva_results, gcm_results,
+                                                   args.experiment, args.output_dir)
+        save_apriori_summary(diva_results, gcm_results, summary_stats,
+                           args.experiment, args.output_dir)
     
     print("\nA priori simulation complete!")
 
