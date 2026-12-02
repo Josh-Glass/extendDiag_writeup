@@ -2,10 +2,9 @@ TODO:
 
 1. finish analysis of experiment 3 (single cat diag)
 -- analysis is done except for the model simulations (plan below)
--- but also it occurs to me that we should probably look for subprofiles of behavior in the data, but let's finish the simulation set up first and
-then we can go back and check for subprofiles somehow, and adjust the analysis and simulation if needed (if we find and decisive subprofiles)
--- or we coul argue that sample size didn't allow for good sub profile analysis (idk about that, because we look for them in exp 2)
-
+-- check difference score analyis with bayesian method since the ttest was marginal 0.055
+-- check both one tailed (currently doing) and two-tailed (in case people object to the the one tailed)
+-- check difference score vs distance from A category (or just A7), this would be a nice plot, but also maybe could be a predictor in a regression analysis (could it be part of a bayesian regression or something?)
 
 --here is a sample of the trainng data structure to check against the code:
 trial,block,stimId,category,response,accuracy,rt,subject_id,condition

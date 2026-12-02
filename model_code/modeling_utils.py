@@ -165,14 +165,15 @@ def load_human_data(experiment, phase='test', learning_criterion=None):
     if learning_criterion is not None:
         # Calculate per-subject accuracy on trained items at test
         if phase == 'test':
-            train_items = list(config['stimuli_coords']['A']) if experiment == 'exp3' else \
-                         list(config['stimuli_coords']['Alpha'])
-            
-            # Get trained item IDs from config
-            if experiment == 'exp3':
+            # Get trained item IDs based on experiment
+            if experiment.startswith('exp3'):
+                # Exp3: trained items are A items
                 trained_ids = [f'A{i+1}' for i in range(len(config['stimuli_coords']['A']))]
-            else:
+            elif experiment == 'exp2':
+                # Exp2: trained items are Alpha items
                 trained_ids = [f'Alpha{i+1}' for i in range(len(config['stimuli_coords']['Alpha']))]
+            else:
+                raise ValueError(f"Unknown experiment for learning criterion: {experiment}")
             
             # Filter to trained items only
             train_df = df[df['stimId'].isin(trained_ids)]
@@ -191,8 +192,19 @@ def load_human_data(experiment, phase='test', learning_criterion=None):
         item_df = df[df['stimId'] == item_id]
         
         # Map responses to category indices (0 or 1)
+        # Handle both training categories and any test-phase-only categories
         cat_labels = config['category_labels']
-        responses = item_df['response'].map({cat_labels[0]: 0, cat_labels[1]: 1}).values
+        
+        # For exp3_cond1: training has only 'a', but test responses include 'NotA'
+        # We need to map both to indices for probability calculation
+        if experiment == 'exp3_cond1':
+            # Map 'a' -> 0, anything else (NotA) -> 1
+            response_map = {'a': 0}
+            responses = item_df['response'].map(lambda x: response_map.get(x, 1)).values
+        else:
+            # Standard two-category mapping
+            response_map = {cat_labels[0]: 0, cat_labels[1]: 1}
+            responses = item_df['response'].map(response_map).values
         
         results[item_id] = {
             'p_cat0': (responses == 0).mean(),
