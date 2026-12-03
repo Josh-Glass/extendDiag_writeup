@@ -215,77 +215,52 @@ COMPLETED:
 
 STILL TO DO:
 
-1. TEST run_apriori.py:
-   - Run small test: python run_apriori.py --experiment exp3 --model diva --n_samples 10 --n_reps 2
-   - Verify outputs are created correctly
-   - Check that plots look sensible
-   - Fix any bugs that emerge
+1. ✓ TEST run_apriori.py - COMPLETED
+2. ✓ RUN FULL A PRIORI SIMULATIONS - COMPLETED
+3. ✓ CREATE run_fitting.py - COMPLETED
 
-2. RUN FULL A PRIORI SIMULATIONS:
-   Once testing passes:
-   - DIVA Exp3: python run_apriori.py --experiment exp3 --model diva --n_samples 500 --n_reps 10
-   - GCM Exp3: python run_apriori.py --experiment exp3 --model gcm
-   - Review results: Do models show expected patterns?
-     * DIVA should show coherence-based: X > Y for P(Alpha)
-     * GCM should show similarity-based: X ≈ Y (both near exemplars)
-   - Save plots and results to single_cat_diag_data/modeling/
+4. RUN FULL POST-HOC FITTING:
+   - Execute: python model_code/run_fitting.py --experiment exp3
+   - This runs all combinations automatically (both conditions, both fit_on modes)
+   - Review results: best params, MSE comparison, predicted vs observed plots
+   - Determine which model fits better and by how much
 
-3. CREATE run_fitting.py:
-   Purpose: Find best-fitting parameters and quantify model performance
-   
-   Key functions needed:
-   - objective_diva(params, experiment, human_data, n_reps) - MSE wrapper for DIVA
-     * Train DIVA with given params
-     * Get predictions on test items
-     * Return MSE to human data
-   
-   - objective_gcm(params, experiment, human_data) - MSE wrapper for GCM
-     * Get GCM predictions with given params
-     * Return MSE to human data
-   
-   - fit_diva(experiment, method='grid'|'cmaes'|'bayesian') - optimize DIVA
-     * method='grid': coarse grid search (e.g., 100-200 param sets)
-     * method='cmaes': CMA-ES evolutionary algorithm (good for noisy objectives)
-     * method='bayesian': scikit-optimize Bayesian optimization
-     * For each candidate: run N=50-100 reps, average predictions
-     * Return best params and MSE
-   
-   - fit_gcm(experiment, method='nelder-mead'|'cmaes'|'bayesian') - optimize GCM
-     * method='nelder-mead': scipy.optimize (fast, deterministic)
-     * method='cmaes': CMA-ES (more robust to local minima)
-     * method='bayesian': scikit-optimize
-     * Return best params and MSE
-   
-   - compare_models(diva_results, gcm_results, experiment, human_data) - comparison
-     * Side-by-side predicted vs observed plots
-     * Bar charts by item type (trained A, trained NotA, X items, Y items)
-     * MSE comparison (overall and for critical items)
-     * Qualitative assessment of pattern match
-   
-   - main(experiment, models=['diva','gcm'], method='grid') - orchestrate fitting
-     * Load human data with learning criterion
-     * Fit each model
-     * Compare models
-     * Save all results
-   
-   Optimization method configuration:
-   - Add --method argument to command line
-   - Default to 'grid' for DIVA (thorough but slow)
-   - Default to 'nelder-mead' for GCM (fast, deterministic)
-   - Allow override for experimentation
-   
-   Dependencies to add:
-   - For CMA-ES: pip install cma
-   - For Bayesian: pip install scikit-optimize
-   - Keep scipy for nelder-mead (already available)
-   
-   Output structure:
-   - Text file: best_params, MSE_overall, MSE_critical, qualitative_notes
-   - CSV: item_id, human_p_cat0, model_p_cat0, squared_error
-   - Plots: scatter (predicted vs observed), bars (by item type)
-   - Save to: {experiment}_data/modeling/fitting_{model}.{txt,csv,png,pdf}
+5. CONSIDER POOLING CONDITIONS:
+   - Given no behavioral difference (p=.987), consider fitting to pooled data
+   - Would need to add 'exp3_pooled' configuration
+   - Increases power, simplifies analysis
+   - Decision: pool or keep separate?
 
-4. IMPLEMENTATION DETAILS TO RESOLVE:
+6. ADAPT TO EXPERIMENT 2:
+   - Add exp2 config to modeling_utils.py
+   - Run a priori: python run_apriori.py --experiment exp2 --model diva
+   - Run a priori: python run_apriori.py --experiment exp2 --model gcm  
+   - Run fitting: python run_fitting.py --experiment exp2
+   - Expected: GCM should fit better (similarity-based)
+
+7. UPDATE EXPERIMENT 3 WRITEUP:
+   - Revise intro to better frame the experiment in context of Exp1 and Exp2
+   - Add Model Simulations to Methods section
+   - Add modeling results to Results section
+   - Integrate modeling into Discussion
+   - Shift framing from "success metric" to "scientific story"
+   - Report 5/7 learning criterion and rationale
+
+8. IMPROVE EXPERIMENT 2 ANALYSIS:
+   - Statistical test for difference in extenders between conditions
+   - Redo heatmaps with point annotations (like Exp3 style)
+   - Then proceed to modeling (step 6 above)
+
+9. OVERALL PAPER FRAMING:
+   - Exp1: Discovery of coherence-based generalization
+   - Exp2: Boundary conditions (less favorable structure, instructional manipulation)
+   - Exp3: Mechanistic test (learning mode manipulation, closer replication of Exp1)
+   - Emphasize scientific narrative over "everywhere we look" success story
+
+OLD DETAILED NOTES FOR run_fitting.py (NOW COMPLETED):
+   [This section preserved for historical reference - implementation is now complete]
+
+IMPLEMENTATION DETAILS (RESOLVED):
 
    For DIVA training in fitting:
    - Use same training protocol as a priori: 32 epochs, random order per epoch
@@ -312,9 +287,9 @@ STILL TO DO:
    - Consider parallel processing (multiprocessing.Pool) for speed
    - Estimated time: ~1-2 hours for 100 param sets × 50 reps on single core
 
-5. TESTING AND VALIDATION:
+TESTING AND VALIDATION (COMPLETED):
 
-   Before running full fitting:
+   Before running full fitting (DONE):
    - Test DIVA training: does it learn the Exp3 categories?
      * Train on 7 A + 7 NotA items
      * Check final training accuracy
@@ -342,9 +317,9 @@ STILL TO DO:
    - Qualitative patterns: does model capture human trends?
    - Critical items: which model fits X vs Y pattern better?
 
-6. ADAPTATION TO EXPERIMENT 2:
+ADAPTATION TO EXPERIMENT 2 (NEXT STEP):
 
-   Once Exp3 modeling is complete and validated:
+   Once Exp3 modeling is complete and validated (IN PROGRESS):
    - Add 'exp2' config to modeling_utils.load_experiment_config()
      * Stimuli: Alpha (6 items, diagonal), Beta (6 items, scattered)
      * Critical items: T3, T4 (on Alpha diagonal, near Beta)
@@ -363,9 +338,9 @@ STILL TO DO:
    
    - Should be mostly plug-and-play if infrastructure is flexible
 
-7. WRITEUP INTEGRATION:
+WRITEUP INTEGRATION (PENDING):
 
-   After modeling is complete:
+   After modeling is complete (WAITING ON FITTING RESULTS):
    - Update Experiment 3 Methods section:
      * Add "Model Simulations" subsection
      * Describe DIVA and GCM briefly
@@ -447,6 +422,146 @@ CURRENT STATUS:
 - Visualizations are publication-ready
 - Next step: commit computational resources to full a priori runs
 - Then: build fitting pipeline and compare models quantitatively
+
+
+=== SESSION SUMMARY (2026-01-13) ===
+
+MAJOR ACCOMPLISHMENTS:
+1. Completed full a priori simulations for Exp3
+   - Ran DIVA simulations for both conditions (500 samples × 10 reps each)
+   - Ran GCM simulations for both conditions (full parameter grid)
+   - Generated density plots showing model predictions vs behavioral data
+   - Results confirmed: DIVA predicts X > Y (coherence), GCM predicts X ≈ Y (similarity)
+   - Behavioral data (~0.09 difference) falls on DIVA prediction peak
+
+2. Created run_fitting.py for post-hoc parameter optimization
+   - Implemented objective_diva() and objective_gcm() wrappers
+   - Implemented fit_diva() with CMA-ES optimization (default)
+   - Implemented fit_gcm() with Nelder-Mead optimization (default)
+   - Implemented compare_models() for side-by-side visualization
+   - Implemented save_results() for comprehensive output files
+   - Added command-line interface with argparse
+   - Supports multiple optimization methods: 'cmaes', 'nelder-mead', 'bayesian'
+
+3. Added dual fitting approach: fit_on parameter
+   - fit_on='all': Fit to all test items (training + critical items)
+   - fit_on='train_only': Fit to training items only, evaluate on all
+   - Allows comparison of in-sample vs out-of-sample generalization
+   - Both approaches run automatically in same execution
+
+4. Debugged and resolved modeling issues
+   - Fixed KeyError in load_human_data() for exp3 (used 'A' not 'Alpha')
+   - Fixed IndexError for single-category condition (exp3_cond1)
+   - Clarified that human training data (slider adjustments) is NOT used in fitting
+   - Models are trained on stimulus coordinates with true labels
+   - Fitting optimizes parameters to match human TEST-phase responses
+   - This is appropriate: tests which representational structure explains generalization
+
+5. Resolved conceptual questions about Condition 1 (Generative Study)
+   - Training has only A items (no NotA contrast category)
+   - GCM still produces variability in predictions due to:
+     * Distance variations (X vs Y items have different distance profiles to A exemplars)
+     * Parameter effects (c, phi, attention weights modulate these distances)
+   - However, X and Y are approximately equidistant from A diagonal under cityblock
+   - Therefore GCM predicts X ≈ Y (small difference, near zero)
+   - DIVA can still learn correlation from A items alone (single decoder channel)
+   - DIVA predicts X > Y based on coherence with learned correlation
+
+6. Implemented automatic batch processing
+   - Removed --fit_on argument (now runs both 'all' and 'train_only' automatically)
+   - Added nested loops over fit_on options and conditions
+   - Single command runs all combinations:
+     * exp3_cond1 × fit_on='all'
+     * exp3_cond1 × fit_on='train_only'
+     * exp3_cond2 × fit_on='all'
+     * exp3_cond2 × fit_on='train_only'
+   - Generates 12 output files total (2 conditions × 2 fit_on × 3 file types)
+   - Filenames include condition and fit_on mode for clarity
+
+KEY INSIGHTS:
+- A priori simulations show clear divergence: DIVA predicts coherence effect, GCM doesn't
+- Behavioral data aligns with DIVA predictions in both conditions
+- Post-hoc fitting will quantify which model fits better (expected: DIVA)
+- The fit_on='train_only' approach provides a cleaner test of generalization
+  * Models optimized only on memory for training items
+  * Critical items (X, Y) are true out-of-sample predictions
+  * More like traditional train/test split in ML
+- Condition 1 (Generative) is valid for modeling despite single-category training
+  * Models trained on stimulus structure (A items only for cond1, A+NotA for cond2)
+  * Fitting to test-phase responses tests representational structure
+  * Not claiming models learned the same way humans did
+  * Asking: which architecture better explains final generalization pattern?
+
+CURRENT STATUS:
+✓ A priori simulations complete for both Exp3 conditions
+✓ run_fitting.py implemented and debugged
+✓ Dual fitting approach (all vs train_only) implemented
+✓ Automatic batch processing for both conditions
+⧖ Ready to run full post-hoc fitting simulations
+
+NEXT SESSION PRIORITIES:
+1. RUN FULL POST-HOC FITTING:
+   ```bash
+   python model_code/run_fitting.py --experiment exp3
+   ```
+   This will:
+   - Fit both conditions (cond1 and cond2)
+   - For each condition, fit with both fit_on='all' and fit_on='train_only'
+   - Generate 12 output files with results
+   - Expected runtime: 2-4 hours (CMA-ES with 50 reps per evaluation)
+
+2. REVIEW FITTING RESULTS:
+   - Check best-fit parameters (are they reasonable? at boundaries?)
+   - Compare MSE: DIVA vs GCM (overall and critical items)
+   - Examine predicted vs observed plots
+   - Look at fit_on='all' vs fit_on='train_only' comparison
+   - Determine: Does DIVA fit better? By how much?
+
+3. DECIDE ON CONDITION POOLING:
+   - Given no behavioral difference between conditions (p=.987)
+   - Consider fitting to pooled data (combine cond1 and cond2)
+   - Would increase sample size and statistical power
+   - Simplifies analysis (one set of fits instead of two)
+   - Implementation: add 'exp3_pooled' option to modeling_utils.py
+
+4. ADAPT TO EXPERIMENT 2:
+   - Add exp2 configuration to modeling_utils.py
+   - Run a priori simulations for exp2
+   - Run post-hoc fitting for exp2
+   - Expected: GCM should fit better (similarity-based pattern)
+
+5. UPDATE WRITEUP:
+   - Add Model Simulations subsection to Methods
+   - Add modeling results to Results section
+   - Integrate modeling interpretation into Discussion
+   - Update framing to emphasize scientific story over "success" metric
+
+TECHNICAL NOTES:
+- CMA-ES handles noisy objectives well (good for stochastic DIVA)
+- N=50 reps per evaluation balances accuracy vs speed
+- Learning criterion (5/7 at test) applied consistently
+- All outputs saved with condition and fit_on mode in filenames
+- Random seed=42 for reproducibility
+
+OPEN QUESTIONS:
+1. Should we pool conditions for fitting given no behavioral difference?
+2. Should we report both fit_on approaches or choose one as primary?
+3. For writeup: how much detail on modeling methods vs results?
+4. Should we add ALCOVE to the model comparison?
+
+FILES MODIFIED THIS SESSION:
+- model_code/modeling_utils.py (fixed exp3 handling, single-category responses)
+- model_code/run_fitting.py (created from scratch, full implementation)
+- project_notes.txt (this update)
+
+FILES READY TO RUN:
+- model_code/run_fitting.py --experiment exp3 (ready for production run)
+
+COMPUTATIONAL REQUIREMENTS:
+- Estimated time: 2-4 hours for full fitting (both conditions, both fit_on modes)
+- Can run overnight if needed
+- Consider using screen/tmux for long-running jobs
+- Monitor progress via print statements (shows iteration count and MSE)
 
 
 Note on the writeup:

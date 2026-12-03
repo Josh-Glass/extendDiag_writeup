@@ -1,0 +1,39 @@
+{
+  "metadata": {
+    "experiment": "exp3_cond1",
+    "timestamp": "2026-12-02T15:51:54.981519",
+    "filename": "fitting_comparison_cond1_all"
+  },
+  "results": {
+    "diva": {
+      "mse_overall": 0.012259965507811563,
+      "mse_critical": 0.026586619041188978,
+      "mse_train": 0.010048515894424435,
+      "mse_transfer": 0.026586619041188978,
+      "best_params": {
+        "n_hid": 5,
+        "lr": 0.05000000000000977,
+        "wr": 0.5833631803951931,
+        "beta": 1.7934338610406646
+      },
+      "method": "cmaes",
+      "fit_on": "all"
+    },
+    "gcm": {
+      "mse_overall": 0.01923971807482307,
+      "mse_critical": 0.019626868381185752,
+      "mse_train": 0.018576031835344186,
+      "mse_transfer": 0.019626868381185752,
+      "best_params": {
+        "c": 10.0,
+        "phi": 0.5,
+        "w1": 0.1,
+        "w2": 0.9
+      },
+      "method": "nelder-mead",
+      "fit_on": "all"
+    },
+    "winner": "DIVA",
+    "mse_difference": 0.006979752567011508
+  }
+}
