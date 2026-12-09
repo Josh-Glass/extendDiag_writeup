@@ -28,6 +28,8 @@ from modeling_utils import (
 )
 import diva
 import gcm
+import diva_singlecat
+import gcm_singlecat
 
 
 # ============================================================================
@@ -41,11 +43,35 @@ DIVA_BOUNDS = {
     'beta': (0, 5)
 }
 
+DIVA_SINGLECAT_BOUNDS = {
+    'n_hid': (2, 8),
+    'lr': (0.05, 0.3),
+    'wr': (0.5, 2.0),
+    'beta': (0, 5),
+    'threshold': (0.01, 1.0)  # SSE threshold
+}
+
 GCM_BOUNDS = {
     'c': (0.5, 10),
     'phi': (0.5, 10),
     'w1': (0.1, 0.9)      # w2 = 1 - w1
 }
+
+GCM_SINGLECAT_BOUNDS = {
+    'c': (0.5, 10),
+    'phi': (0.5, 10),
+    'w1': (0.1, 0.9),
+    'threshold': (0.5, 20.0)  # Activation threshold
+}
+
+
+# ============================================================================
+# HELPER FUNCTIONS
+# ============================================================================
+
+def is_single_category(experiment):
+    """Check if experiment uses single-category learning."""
+    return experiment == 'exp3_cond1'
 
 
 # ============================================================================
@@ -56,7 +82,7 @@ def objective_diva(params_array, experiment, human_data, stim_data, n_reps=50, s
     """Objective function for DIVA optimization.
     
     Args:
-        params_array: [n_hid, lr, wr, beta] as continuous values
+        params_array: [n_hid, lr, wr, beta] or [n_hid, lr, wr, beta, threshold]
         experiment: experiment name
         human_data: dict from load_human_data()
         stim_data: dict from prepare_stimuli_for_models()
@@ -67,35 +93,57 @@ def objective_diva(params_array, experiment, human_data, stim_data, n_reps=50, s
     Returns:
         MSE between model and human probabilities (lower is better)
     """
+    single_cat = is_single_category(experiment)
+    
     # Unpack and validate parameters
     n_hid = int(round(params_array[0]))  # discrete
     n_hid = max(2, min(8, n_hid))  # enforce bounds
-    lr, wr, beta = params_array[1:]
     
-    # Build config
-    cfg = {**diva.DEFAULTS, 'n_hid': n_hid, 'lr': lr, 'wr': wr, 'beta': beta}
+    if single_cat:
+        lr, wr, beta, threshold = params_array[1:]
+        cfg = {**diva_singlecat.DEFAULTS, 'n_hid': n_hid, 'lr': lr, 
+               'wr': wr, 'beta': beta, 'threshold': threshold}
+    else:
+        lr, wr, beta = params_array[1:]
+        cfg = {**diva.DEFAULTS, 'n_hid': n_hid, 'lr': lr, 'wr': wr, 'beta': beta}
     
     # Run multiple replications and average predictions
     all_probs = []
     for rep in range(n_reps):
         rng = np.random.default_rng(seed + rep)
-        
-        # Train DIVA
         n_feat = stim_data['train_stimuli'].shape[1]
-        iw, ow = diva.get_wts(n_feat, cfg['n_hid'], 2, rng, 
-                             cfg['wr'], 0.0, cfg.get('init', 'uniform'))
-        params = {'iw': iw, 'ow': ow}
         
-        # Training: 32 epochs, random order per epoch
-        x_train = diva.encode(stim_data['train_stimuli'], cfg.get('coding', 'pm1'))
-        for epoch in range(32):
-            order = rng.permutation(len(stim_data['train_stimuli']))
-            for idx in order:
-                diva.trial(params, x_train[idx], stim_data['train_labels'][idx], cfg)
+        if single_cat:
+            # Train single-category DIVA
+            iw, ow = diva_singlecat.get_wts(n_feat, cfg['n_hid'], rng,
+                                            cfg['wr'], 0.0, cfg.get('init', 'uniform'))
+            params = {'iw': iw, 'ow': ow}
+            
+            x_train = diva_singlecat.encode(stim_data['train_stimuli'], 
+                                           cfg.get('coding', 'pm1'))
+            for epoch in range(32):
+                order = rng.permutation(len(stim_data['train_stimuli']))
+                for idx in order:
+                    diva_singlecat.trial(params, x_train[idx], cfg)
+            
+            x_test = diva_singlecat.encode(stim_data['test_stimuli'], 
+                                          cfg.get('coding', 'pm1'))
+            probs = np.array([diva_singlecat.response(params, x, cfg) for x in x_test])
+        else:
+            # Train two-category DIVA
+            iw, ow = diva.get_wts(n_feat, cfg['n_hid'], 2, rng,
+                                 cfg['wr'], 0.0, cfg.get('init', 'uniform'))
+            params = {'iw': iw, 'ow': ow}
+            
+            x_train = diva.encode(stim_data['train_stimuli'], cfg.get('coding', 'pm1'))
+            for epoch in range(32):
+                order = rng.permutation(len(stim_data['train_stimuli']))
+                for idx in order:
+                    diva.trial(params, x_train[idx], stim_data['train_labels'][idx], cfg)
+            
+            x_test = diva.encode(stim_data['test_stimuli'], cfg.get('coding', 'pm1'))
+            probs = np.array([diva.response(params, x, cfg) for x in x_test])
         
-        # Get test predictions
-        x_test = diva.encode(stim_data['test_stimuli'], cfg.get('coding', 'pm1'))
-        probs = np.array([diva.response(params, x, cfg) for x in x_test])
         all_probs.append(probs)
     
     # Average across replications
@@ -120,7 +168,7 @@ def objective_gcm(params_array, experiment, human_data, stim_data, fit_on='all')
     """Objective function for GCM optimization.
     
     Args:
-        params_array: [c, phi, w1] as continuous values
+        params_array: [c, phi, w1] or [c, phi, w1, threshold]
         experiment: experiment name
         human_data: dict from load_human_data()
         stim_data: dict from prepare_stimuli_for_models()
@@ -129,18 +177,27 @@ def objective_gcm(params_array, experiment, human_data, stim_data, fit_on='all')
     Returns:
         MSE between model and human probabilities (lower is better)
     """
-    c, phi, w1 = params_array
-    w2 = 1 - w1
+    single_cat = is_single_category(experiment)
     
-    # Build GCM params
-    n_cat = 2
-    exemplar_labels = np.eye(n_cat)[stim_data['train_labels']]
-    gcm_params = gcm.build_params(stim_data['train_stimuli'].shape[1], exemplar_labels)
-    gcm_params['attention_weights'] = np.array([[w1, w2]])
-    
-    # Get predictions
-    probs = gcm.response(gcm_params, stim_data['test_stimuli'], 
-                        stim_data['train_stimuli'], c, 1, phi)  # r=1 (city-block)
+    if single_cat:
+        c, phi, w1, threshold = params_array
+        w2 = 1 - w1
+        
+        gcm_params = gcm_singlecat.build_params(stim_data['train_stimuli'].shape[1],
+                                                w1, w2)
+        probs = gcm_singlecat.response(gcm_params, stim_data['test_stimuli'],
+                                       stim_data['train_stimuli'], c, 1, phi, threshold)
+    else:
+        c, phi, w1 = params_array
+        w2 = 1 - w1
+        
+        n_cat = 2
+        exemplar_labels = np.eye(n_cat)[stim_data['train_labels']]
+        gcm_params = gcm.build_params(stim_data['train_stimuli'].shape[1], exemplar_labels)
+        gcm_params['attention_weights'] = np.array([[w1, w2]])
+        
+        probs = gcm.response(gcm_params, stim_data['test_stimuli'],
+                            stim_data['train_stimuli'], c, 1, phi)
     
     # Build model predictions dict
     model_probs = {item_id: probs[i] for i, item_id in enumerate(stim_data['test_ids'])}
@@ -179,11 +236,15 @@ def fit_diva(experiment, method='cmaes', n_reps=50, seed=42, fit_on='all'):
     # Load data
     config = load_experiment_config(experiment)
     stim_data = prepare_stimuli_for_models(experiment)
+    single_cat = is_single_category(experiment)
     
     # Apply learning criterion (5/7 = 71.4%)
     learning_criterion = {'min_correct': 5, 'total_items': 7}
     human_data = load_human_data(experiment, phase='test', 
                                  learning_criterion=learning_criterion)
+    
+    # Select bounds based on single vs two category
+    bounds_dict = DIVA_SINGLECAT_BOUNDS if single_cat else DIVA_BOUNDS
     
     if method == 'grid':
         # Coarse grid search
@@ -193,25 +254,38 @@ def fit_diva(experiment, method='cmaes', n_reps=50, seed=42, fit_on='all'):
         grid_wr = [0.5, 1.0, 1.5, 2.0]
         grid_beta = [0, 1, 2, 3, 5]
         
+        if single_cat:
+            grid_threshold = [0.01, 0.05, 0.1, 0.2, 0.5, 1.0]
+            total = len(grid_n_hid) * len(grid_lr) * len(grid_wr) * len(grid_beta) * len(grid_threshold)
+        else:
+            total = len(grid_n_hid) * len(grid_lr) * len(grid_wr) * len(grid_beta)
+        
         best_mse = np.inf
         best_params = None
-        
-        total = len(grid_n_hid) * len(grid_lr) * len(grid_wr) * len(grid_beta)
         pbar = tqdm(total=total, desc="Grid search")
         
         for n_hid in grid_n_hid:
             for lr in grid_lr:
                 for wr in grid_wr:
                     for beta in grid_beta:
-                        params_array = [n_hid, lr, wr, beta]
-                        mse = objective_diva(params_array, experiment, human_data, 
-                                           stim_data, n_reps, seed, fit_on)
-                        
-                        if mse < best_mse:
-                            best_mse = mse
-                            best_params = {'n_hid': n_hid, 'lr': lr, 'wr': wr, 'beta': beta}
-                        
-                        pbar.update(1)
+                        if single_cat:
+                            for threshold in grid_threshold:
+                                params_array = [n_hid, lr, wr, beta, threshold]
+                                mse = objective_diva(params_array, experiment, human_data,
+                                                   stim_data, n_reps, seed, fit_on)
+                                if mse < best_mse:
+                                    best_mse = mse
+                                    best_params = {'n_hid': n_hid, 'lr': lr, 'wr': wr, 
+                                                 'beta': beta, 'threshold': threshold}
+                                pbar.update(1)
+                        else:
+                            params_array = [n_hid, lr, wr, beta]
+                            mse = objective_diva(params_array, experiment, human_data,
+                                               stim_data, n_reps, seed, fit_on)
+                            if mse < best_mse:
+                                best_mse = mse
+                                best_params = {'n_hid': n_hid, 'lr': lr, 'wr': wr, 'beta': beta}
+                            pbar.update(1)
         
         pbar.close()
         
@@ -224,55 +298,106 @@ def fit_diva(experiment, method='cmaes', n_reps=50, seed=42, fit_on='all'):
         
         print("Running CMA-ES optimization...")
         
-        # Initial guess (middle of parameter space)
-        x0 = [5, 0.175, 1.25, 2.5]  # [n_hid, lr, wr, beta]
+        # Initial guess and bounds
+        if single_cat:
+            x0 = [5, 0.175, 1.25, 2.5, 0.1]  # [n_hid, lr, wr, beta, threshold]
+            bounds = [[bounds_dict['n_hid'][0], bounds_dict['lr'][0],
+                      bounds_dict['wr'][0], bounds_dict['beta'][0], bounds_dict['threshold'][0]],
+                     [bounds_dict['n_hid'][1], bounds_dict['lr'][1],
+                      bounds_dict['wr'][1], bounds_dict['beta'][1], bounds_dict['threshold'][1]]]
+        else:
+            x0 = [5, 0.175, 1.25, 2.5]  # [n_hid, lr, wr, beta]
+            bounds = [[bounds_dict['n_hid'][0], bounds_dict['lr'][0],
+                      bounds_dict['wr'][0], bounds_dict['beta'][0]],
+                     [bounds_dict['n_hid'][1], bounds_dict['lr'][1],
+                      bounds_dict['wr'][1], bounds_dict['beta'][1]]]
         
-        # Bounds
-        bounds = [[DIVA_BOUNDS['n_hid'][0], DIVA_BOUNDS['lr'][0], 
-                  DIVA_BOUNDS['wr'][0], DIVA_BOUNDS['beta'][0]],
-                 [DIVA_BOUNDS['n_hid'][1], DIVA_BOUNDS['lr'][1], 
-                  DIVA_BOUNDS['wr'][1], DIVA_BOUNDS['beta'][1]]]
-        
-        # Run CMA-ES
-        es = cma.CMAEvolutionStrategy(x0, 0.5, {'bounds': bounds, 'seed': seed, 
+        # Run CMA-ES with progress bar
+        es = cma.CMAEvolutionStrategy(x0, 0.5, {'bounds': bounds, 'seed': seed,
                                                  'verbose': -1})
+        
+        # Create progress bar (CMA-ES typically runs 100-300 iterations)
+        pbar = tqdm(desc="CMA-ES iterations", unit="iter")
         
         while not es.stop():
             solutions = es.ask()
-            fitness = [objective_diva(x, experiment, human_data, stim_data, 
+            fitness = [objective_diva(x, experiment, human_data, stim_data,
                                      n_reps, seed, fit_on) for x in solutions]
             es.tell(solutions, fitness)
+            
+            # Update progress bar with current best fitness
+            pbar.update(1)
+            pbar.set_postfix({'best_MSE': f'{es.result.fbest:.6f}'})
+        
+        pbar.close()
         
         best_params_array = es.result.xbest
         best_mse = es.result.fbest
         
-        best_params = {
-            'n_hid': int(round(best_params_array[0])),
-            'lr': float(best_params_array[1]),
-            'wr': float(best_params_array[2]),
-            'beta': float(best_params_array[3])
-        }
+        if single_cat:
+            best_params = {
+                'n_hid': int(round(best_params_array[0])),
+                'lr': float(best_params_array[1]),
+                'wr': float(best_params_array[2]),
+                'beta': float(best_params_array[3]),
+                'threshold': float(best_params_array[4])
+            }
+        else:
+            best_params = {
+                'n_hid': int(round(best_params_array[0])),
+                'lr': float(best_params_array[1]),
+                'wr': float(best_params_array[2]),
+                'beta': float(best_params_array[3])
+            }
         
     else:  # nelder-mead
         print("Running Nelder-Mead optimization...")
         
-        x0 = [5, 0.175, 1.25, 2.5]
-        bounds = [(DIVA_BOUNDS['n_hid'][0], DIVA_BOUNDS['n_hid'][1]),
-                 (DIVA_BOUNDS['lr'][0], DIVA_BOUNDS['lr'][1]),
-                 (DIVA_BOUNDS['wr'][0], DIVA_BOUNDS['wr'][1]),
-                 (DIVA_BOUNDS['beta'][0], DIVA_BOUNDS['beta'][1])]
+        if single_cat:
+            x0 = [5, 0.175, 1.25, 2.5, 0.1]
+            bounds = [(bounds_dict['n_hid'][0], bounds_dict['n_hid'][1]),
+                     (bounds_dict['lr'][0], bounds_dict['lr'][1]),
+                     (bounds_dict['wr'][0], bounds_dict['wr'][1]),
+                     (bounds_dict['beta'][0], bounds_dict['beta'][1]),
+                     (bounds_dict['threshold'][0], bounds_dict['threshold'][1])]
+        else:
+            x0 = [5, 0.175, 1.25, 2.5]
+            bounds = [(bounds_dict['n_hid'][0], bounds_dict['n_hid'][1]),
+                     (bounds_dict['lr'][0], bounds_dict['lr'][1]),
+                     (bounds_dict['wr'][0], bounds_dict['wr'][1]),
+                     (bounds_dict['beta'][0], bounds_dict['beta'][1])]
         
-        result = minimize(objective_diva, x0, 
+        # Progress tracking for Nelder-Mead
+        pbar = tqdm(total=200, desc="Nelder-Mead iterations", unit="iter")
+        iteration_count = [0]
+        
+        def callback(xk):
+            iteration_count[0] += 1
+            pbar.update(1)
+        
+        result = minimize(objective_diva, x0,
                          args=(experiment, human_data, stim_data, n_reps, seed, fit_on),
                          method='Nelder-Mead', bounds=bounds,
-                         options={'maxiter': 200, 'disp': True})
+                         callback=callback,
+                         options={'maxiter': 200, 'disp': False})
         
-        best_params = {
-            'n_hid': int(round(result.x[0])),
-            'lr': float(result.x[1]),
-            'wr': float(result.x[2]),
-            'beta': float(result.x[3])
-        }
+        pbar.close()
+        
+        if single_cat:
+            best_params = {
+                'n_hid': int(round(result.x[0])),
+                'lr': float(result.x[1]),
+                'wr': float(result.x[2]),
+                'beta': float(result.x[3]),
+                'threshold': float(result.x[4])
+            }
+        else:
+            best_params = {
+                'n_hid': int(round(result.x[0])),
+                'lr': float(result.x[1]),
+                'wr': float(result.x[2]),
+                'beta': float(result.x[3])
+            }
         best_mse = result.fun
     
     # Get final predictions with best parameters
@@ -281,24 +406,44 @@ def fit_diva(experiment, method='cmaes', n_reps=50, seed=42, fit_on='all'):
     
     # Generate predictions with more replications for stability
     final_probs = []
-    cfg = {**diva.DEFAULTS, **best_params}
+    if single_cat:
+        cfg = {**diva_singlecat.DEFAULTS, **best_params}
+    else:
+        cfg = {**diva.DEFAULTS, **best_params}
     
-    for rep in range(100):  # More reps for final predictions
+    for rep in tqdm(range(100), desc="Generating final predictions"):  # More reps for final predictions
         rng = np.random.default_rng(seed + 1000 + rep)
-        
         n_feat = stim_data['train_stimuli'].shape[1]
-        iw, ow = diva.get_wts(n_feat, cfg['n_hid'], 2, rng, 
-                             cfg['wr'], 0.0, cfg.get('init', 'uniform'))
-        params = {'iw': iw, 'ow': ow}
         
-        x_train = diva.encode(stim_data['train_stimuli'], cfg.get('coding', 'pm1'))
-        for epoch in range(32):
-            order = rng.permutation(len(stim_data['train_stimuli']))
-            for idx in order:
-                diva.trial(params, x_train[idx], stim_data['train_labels'][idx], cfg)
+        if single_cat:
+            iw, ow = diva_singlecat.get_wts(n_feat, cfg['n_hid'], rng,
+                                            cfg['wr'], 0.0, cfg.get('init', 'uniform'))
+            params = {'iw': iw, 'ow': ow}
+            
+            x_train = diva_singlecat.encode(stim_data['train_stimuli'], 
+                                           cfg.get('coding', 'pm1'))
+            for epoch in range(32):
+                order = rng.permutation(len(stim_data['train_stimuli']))
+                for idx in order:
+                    diva_singlecat.trial(params, x_train[idx], cfg)
+            
+            x_test = diva_singlecat.encode(stim_data['test_stimuli'], 
+                                          cfg.get('coding', 'pm1'))
+            probs = np.array([diva_singlecat.response(params, x, cfg) for x in x_test])
+        else:
+            iw, ow = diva.get_wts(n_feat, cfg['n_hid'], 2, rng,
+                                 cfg['wr'], 0.0, cfg.get('init', 'uniform'))
+            params = {'iw': iw, 'ow': ow}
+            
+            x_train = diva.encode(stim_data['train_stimuli'], cfg.get('coding', 'pm1'))
+            for epoch in range(32):
+                order = rng.permutation(len(stim_data['train_stimuli']))
+                for idx in order:
+                    diva.trial(params, x_train[idx], stim_data['train_labels'][idx], cfg)
+            
+            x_test = diva.encode(stim_data['test_stimuli'], cfg.get('coding', 'pm1'))
+            probs = np.array([diva.response(params, x, cfg) for x in x_test])
         
-        x_test = diva.encode(stim_data['test_stimuli'], cfg.get('coding', 'pm1'))
-        probs = np.array([diva.response(params, x, cfg) for x in x_test])
         final_probs.append(probs)
     
     avg_probs = np.mean(final_probs, axis=0)
@@ -346,11 +491,15 @@ def fit_gcm(experiment, method='nelder-mead', seed=42, fit_on='all'):
     # Load data
     config = load_experiment_config(experiment)
     stim_data = prepare_stimuli_for_models(experiment)
+    single_cat = is_single_category(experiment)
     
     # Apply learning criterion (5/7 = 71.4%)
     learning_criterion = {'min_correct': 5, 'total_items': 7}
-    human_data = load_human_data(experiment, phase='test', 
+    human_data = load_human_data(experiment, phase='test',
                                  learning_criterion=learning_criterion)
+    
+    # Select bounds based on single vs two category
+    bounds_dict = GCM_SINGLECAT_BOUNDS if single_cat else GCM_BOUNDS
     
     if method == 'grid':
         # Grid search
@@ -359,23 +508,37 @@ def fit_gcm(experiment, method='nelder-mead', seed=42, fit_on='all'):
         grid_phi = [0.5, 1, 2, 4, 6, 8, 10]
         grid_w1 = np.linspace(0.1, 0.9, 9)
         
+        if single_cat:
+            grid_threshold = [0.5, 1.0, 2.0, 5.0, 10.0, 20.0]
+            total = len(grid_c) * len(grid_phi) * len(grid_w1) * len(grid_threshold)
+        else:
+            total = len(grid_c) * len(grid_phi) * len(grid_w1)
+        
         best_mse = np.inf
         best_params = None
-        
-        total = len(grid_c) * len(grid_phi) * len(grid_w1)
         pbar = tqdm(total=total, desc="Grid search")
         
         for c in grid_c:
             for phi in grid_phi:
                 for w1 in grid_w1:
-                    params_array = [c, phi, w1]
-                    mse = objective_gcm(params_array, experiment, human_data, stim_data, fit_on)
-                    
-                    if mse < best_mse:
-                        best_mse = mse
-                        best_params = {'c': c, 'phi': phi, 'w1': w1, 'w2': 1-w1}
-                    
-                    pbar.update(1)
+                    if single_cat:
+                        for threshold in grid_threshold:
+                            params_array = [c, phi, w1, threshold]
+                            mse = objective_gcm(params_array, experiment, human_data, 
+                                              stim_data, fit_on)
+                            if mse < best_mse:
+                                best_mse = mse
+                                best_params = {'c': c, 'phi': phi, 'w1': w1, 
+                                             'w2': 1-w1, 'threshold': threshold}
+                            pbar.update(1)
+                    else:
+                        params_array = [c, phi, w1]
+                        mse = objective_gcm(params_array, experiment, human_data, 
+                                          stim_data, fit_on)
+                        if mse < best_mse:
+                            best_mse = mse
+                            best_params = {'c': c, 'phi': phi, 'w1': w1, 'w2': 1-w1}
+                        pbar.update(1)
         
         pbar.close()
         
@@ -388,62 +551,122 @@ def fit_gcm(experiment, method='nelder-mead', seed=42, fit_on='all'):
         
         print("Running CMA-ES optimization...")
         
-        x0 = [5.25, 5.25, 0.5]  # [c, phi, w1]
-        bounds = [[GCM_BOUNDS['c'][0], GCM_BOUNDS['phi'][0], GCM_BOUNDS['w1'][0]],
-                 [GCM_BOUNDS['c'][1], GCM_BOUNDS['phi'][1], GCM_BOUNDS['w1'][1]]]
+        if single_cat:
+            x0 = [5.25, 5.25, 0.5, 5.0]  # [c, phi, w1, threshold]
+            bounds = [[bounds_dict['c'][0], bounds_dict['phi'][0], 
+                      bounds_dict['w1'][0], bounds_dict['threshold'][0]],
+                     [bounds_dict['c'][1], bounds_dict['phi'][1], 
+                      bounds_dict['w1'][1], bounds_dict['threshold'][1]]]
+        else:
+            x0 = [5.25, 5.25, 0.5]  # [c, phi, w1]
+            bounds = [[bounds_dict['c'][0], bounds_dict['phi'][0], bounds_dict['w1'][0]],
+                     [bounds_dict['c'][1], bounds_dict['phi'][1], bounds_dict['w1'][1]]]
         
         es = cma.CMAEvolutionStrategy(x0, 1.0, {'bounds': bounds, 'seed': seed,
                                                  'verbose': -1})
         
+        # Create progress bar
+        pbar = tqdm(desc="CMA-ES iterations", unit="iter")
+        
         while not es.stop():
             solutions = es.ask()
-            fitness = [objective_gcm(x, experiment, human_data, stim_data, fit_on) 
+            fitness = [objective_gcm(x, experiment, human_data, stim_data, fit_on)
                       for x in solutions]
             es.tell(solutions, fitness)
+            
+            # Update progress bar
+            pbar.update(1)
+            pbar.set_postfix({'best_MSE': f'{es.result.fbest:.6f}'})
+        
+        pbar.close()
         
         best_params_array = es.result.xbest
         best_mse = es.result.fbest
         
-        best_params = {
-            'c': float(best_params_array[0]),
-            'phi': float(best_params_array[1]),
-            'w1': float(best_params_array[2]),
-            'w2': float(1 - best_params_array[2])
-        }
+        if single_cat:
+            best_params = {
+                'c': float(best_params_array[0]),
+                'phi': float(best_params_array[1]),
+                'w1': float(best_params_array[2]),
+                'w2': float(1 - best_params_array[2]),
+                'threshold': float(best_params_array[3])
+            }
+        else:
+            best_params = {
+                'c': float(best_params_array[0]),
+                'phi': float(best_params_array[1]),
+                'w1': float(best_params_array[2]),
+                'w2': float(1 - best_params_array[2])
+            }
         
     else:  # nelder-mead (default for GCM)
         print("Running Nelder-Mead optimization...")
         
-        x0 = [5.25, 5.25, 0.5]
-        bounds = [(GCM_BOUNDS['c'][0], GCM_BOUNDS['c'][1]),
-                 (GCM_BOUNDS['phi'][0], GCM_BOUNDS['phi'][1]),
-                 (GCM_BOUNDS['w1'][0], GCM_BOUNDS['w1'][1])]
+        if single_cat:
+            x0 = [5.25, 5.25, 0.5, 5.0]
+            bounds = [(bounds_dict['c'][0], bounds_dict['c'][1]),
+                     (bounds_dict['phi'][0], bounds_dict['phi'][1]),
+                     (bounds_dict['w1'][0], bounds_dict['w1'][1]),
+                     (bounds_dict['threshold'][0], bounds_dict['threshold'][1])]
+        else:
+            x0 = [5.25, 5.25, 0.5]
+            bounds = [(bounds_dict['c'][0], bounds_dict['c'][1]),
+                     (bounds_dict['phi'][0], bounds_dict['phi'][1]),
+                     (bounds_dict['w1'][0], bounds_dict['w1'][1])]
+        
+        # Progress tracking
+        pbar = tqdm(total=500, desc="Nelder-Mead iterations", unit="iter")
+        iteration_count = [0]
+        
+        def callback(xk):
+            iteration_count[0] += 1
+            pbar.update(1)
         
         result = minimize(objective_gcm, x0,
                          args=(experiment, human_data, stim_data, fit_on),
                          method='Nelder-Mead', bounds=bounds,
-                         options={'maxiter': 500, 'disp': True})
+                         callback=callback,
+                         options={'maxiter': 500, 'disp': False})
         
-        best_params = {
-            'c': float(result.x[0]),
-            'phi': float(result.x[1]),
-            'w1': float(result.x[2]),
-            'w2': float(1 - result.x[2])
-        }
+        pbar.close()
+        
+        if single_cat:
+            best_params = {
+                'c': float(result.x[0]),
+                'phi': float(result.x[1]),
+                'w1': float(result.x[2]),
+                'w2': float(1 - result.x[2]),
+                'threshold': float(result.x[3])
+            }
+        else:
+            best_params = {
+                'c': float(result.x[0]),
+                'phi': float(result.x[1]),
+                'w1': float(result.x[2]),
+                'w2': float(1 - result.x[2])
+            }
         best_mse = result.fun
     
     print(f"\nBest parameters: {format_parameter_string(best_params)}")
     print(f"MSE: {best_mse:.6f}")
     
     # Get final predictions
-    n_cat = 2
-    exemplar_labels = np.eye(n_cat)[stim_data['train_labels']]
-    gcm_params = gcm.build_params(stim_data['train_stimuli'].shape[1], exemplar_labels)
-    gcm_params['attention_weights'] = np.array([[best_params['w1'], best_params['w2']]])
-    
-    probs = gcm.response(gcm_params, stim_data['test_stimuli'],
-                        stim_data['train_stimuli'], 
-                        best_params['c'], 1, best_params['phi'])
+    if single_cat:
+        gcm_params = gcm_singlecat.build_params(stim_data['train_stimuli'].shape[1],
+                                                best_params['w1'], best_params['w2'])
+        probs = gcm_singlecat.response(gcm_params, stim_data['test_stimuli'],
+                                       stim_data['train_stimuli'],
+                                       best_params['c'], 1, best_params['phi'],
+                                       best_params['threshold'])
+    else:
+        n_cat = 2
+        exemplar_labels = np.eye(n_cat)[stim_data['train_labels']]
+        gcm_params = gcm.build_params(stim_data['train_stimuli'].shape[1], exemplar_labels)
+        gcm_params['attention_weights'] = np.array([[best_params['w1'], best_params['w2']]])
+        
+        probs = gcm.response(gcm_params, stim_data['test_stimuli'],
+                            stim_data['train_stimuli'],
+                            best_params['c'], 1, best_params['phi'])
     
     predictions = {item_id: probs[i].tolist() 
                   for i, item_id in enumerate(stim_data['test_ids'])}
@@ -729,7 +952,7 @@ def main():
     parser.add_argument('--seed', type=int, default=42,
                        help='Random seed')
     parser.add_argument('--output_dir', type=str, default=None,
-                       help='Output directory (default: {experiment}_data/modeling)')
+                       help='Output directory (default: {experiment}_data/modeling/posthoc)')
     
     args = parser.parse_args()
     
@@ -761,13 +984,13 @@ def main():
             print(f"FITTING {exp.upper()} (fit_on={fit_on})")
             print(f"{'='*80}\n")
             
-            # Set output directory
+            # Set output directory with posthoc subdirectory
             if args.output_dir is None:
                 if exp.startswith('exp3'):
                     exp_dir = 'single_cat_diag_data'
                 else:
                     exp_dir = 'globloc_data'
-                output_dir = f'{exp_dir}/modeling'
+                output_dir = f'{exp_dir}/modeling/posthoc'
             else:
                 output_dir = args.output_dir
             

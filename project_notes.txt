@@ -215,9 +215,23 @@ COMPLETED:
 
 STILL TO DO:
 
-1. ✓ TEST run_apriori.py - COMPLETED
-2. ✓ RUN FULL A PRIORI SIMULATIONS - COMPLETED
-3. ✓ CREATE run_fitting.py - COMPLETED
+THere may BE AN ISSUE WITH the cond 1 (generative condition) modeling
+below is a coversation I had about it:
+"one modeling consideration: with the above, since the generative condition only has training items for one category I gave DIVA category channels but only one got trained since there were no items for the other (likewise, for the GCM calculations i acted as though there were two categories, but only one of the categories had any exemplars). i guess the alternative would be to only use one channel (so just an autoencoder?) and set a threshold on reconstructive error. do you think that would be worth trying?"
+"really glad you asked about that:  i don’t think i’ve ever attempted to model single category learning with an empty category.  seems weird, doesn’t it?  i think the standard autoencoder is the way to go!"
+"how to go from reconstruction error to response probabilities? does luce choice work somehow? wouldn't it always come out as 1?"
+"so we’re trying to predict a/~a as well as goodness judgments?
+the latter seems straightforward.
+the former seems to require a threshold (as you note) which could be a global or individual difference parameter to fit. i don’t think there’s an a priori basis to know where to place the threshold, do you?"
+"yeah, i don't know where i would put the threshold. do you think i could align the models SSE on reconstruction with the subjects' error on their construction of the items during the training task- maybe find out what average SSE for human item production by the end of the task was and say that is the threshold for the model?
+"i haven't tried modeling goodness/typicality. there's a few ways to do that with GCM and DIVA right?"
+"i’m not sure i’d rely on that. why not make it a free param for both models — how much evidence favoring A is required to endorse it as an A?"
+"making it a free param for both models is nice because it increase the number of params on both models so they are still comparatble. but since we aren't doing the luce choice/softmax type calculation does the response determininsm (gamma/phi) for GCM and the focsuing param (beta) for DIVA still work-- i think maybe these params can still work but i need to double check the math"
+
+
+
+also in some of the simulations there seems to be a pattern where GCM does better on the training items, but DIVA does better on the transfer items.
+what to make of this in terms of model evaluation? should we report both? and make the case that DIVA is more generalizable?
 
 4. RUN FULL POST-HOC FITTING:
    - Execute: python model_code/run_fitting.py --experiment exp3
@@ -225,11 +239,7 @@ STILL TO DO:
    - Review results: best params, MSE comparison, predicted vs observed plots
    - Determine which model fits better and by how much
 
-5. CONSIDER POOLING CONDITIONS:
-   - Given no behavioral difference (p=.987), consider fitting to pooled data
-   - Would need to add 'exp3_pooled' configuration
-   - Increases power, simplifies analysis
-   - Decision: pool or keep separate?
+
 
 6. ADAPT TO EXPERIMENT 2:
    - Add exp2 config to modeling_utils.py
@@ -257,65 +267,7 @@ STILL TO DO:
    - Exp3: Mechanistic test (learning mode manipulation, closer replication of Exp1)
    - Emphasize scientific narrative over "everywhere we look" success story
 
-OLD DETAILED NOTES FOR run_fitting.py (NOW COMPLETED):
-   [This section preserved for historical reference - implementation is now complete]
 
-IMPLEMENTATION DETAILS (RESOLVED):
-
-   For DIVA training in fitting:
-   - Use same training protocol as a priori: 32 epochs, random order per epoch
-   - This matches the verify() probe and published methods
-   - Each epoch = one permutation of training items
-   
-   For GCM attention weights:
-   - Current parameterization: w1 ∈ [0.1, 0.9], w2 = 1 - w1
-   - This ensures weights sum to 1 and both features get some attention
-   - For scipy.optimize: use bounds [(0.1, 0.9)] on w1
-   - For grid search: already defined in PARAM_SPACE
-   
-   For human data aggregation:
-   - modeling_utils.load_human_data() needs learning criterion applied
-   - Exp3 criterion: 5/7 correct on trained A items at test (71.4%)
-   - This matches the 2-error allowance used in Exp1 (6/8 = 75%)
-   - Returns proportion choosing 'a' (Alpha) for each item
-   - Models output P(cat0) where cat0='a', so direct comparison
-   
-   For stochastic DIVA fitting:
-   - Each parameter evaluation requires multiple replications
-   - N=50-100 reps balances accuracy vs speed
-   - Average predictions across reps before computing MSE
-   - Consider parallel processing (multiprocessing.Pool) for speed
-   - Estimated time: ~1-2 hours for 100 param sets × 50 reps on single core
-
-TESTING AND VALIDATION (COMPLETED):
-
-   Before running full fitting (DONE):
-   - Test DIVA training: does it learn the Exp3 categories?
-     * Train on 7 A + 7 NotA items
-     * Check final training accuracy
-     * Verify test predictions are sensible
-   
-   - Test GCM predictions: are probabilities reasonable?
-     * Use exemplars = training items
-     * Check that predictions sum to 1
-     * Verify distance calculations are correct
-   
-   - Test MSE calculation: matches expected values?
-     * Create toy model/human data
-     * Verify MSE formula is correct
-     * Check critical item filtering works
-   
-   After a priori runs:
-   - DIVA: should show X > Y for P(Alpha) across most parameter sets
-   - GCM: should show X ≈ Y (both equidistant from exemplars under cityblock)
-   - Check parameter coverage: are all regions explored?
-   - Look for degenerate cases (e.g., all predictions = 0.5)
-   
-   After fitting:
-   - Best params should not be at boundaries (suggests need wider search)
-   - MSE should be reasonable (not 0, not huge)
-   - Qualitative patterns: does model capture human trends?
-   - Critical items: which model fits X vs Y pattern better?
 
 ADAPTATION TO EXPERIMENT 2 (NEXT STEP):
 
@@ -544,10 +496,8 @@ TECHNICAL NOTES:
 - Random seed=42 for reproducibility
 
 OPEN QUESTIONS:
-1. Should we pool conditions for fitting given no behavioral difference?
-2. Should we report both fit_on approaches or choose one as primary?
-3. For writeup: how much detail on modeling methods vs results?
-4. Should we add ALCOVE to the model comparison?
+1. Should we report both fit_on approaches or choose one as primary?
+
 
 FILES MODIFIED THIS SESSION:
 - model_code/modeling_utils.py (fixed exp3 handling, single-category responses)

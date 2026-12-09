@@ -23,6 +23,8 @@ from modeling_utils import (
 )
 import diva
 import gcm
+import diva_singlecat
+import gcm_singlecat
 
 
 # ============================================================================
@@ -36,6 +38,14 @@ DIVA_PARAM_SPACE = {
     'beta': [0, 1, 2, 3, 5]
 }
 
+DIVA_SINGLECAT_PARAM_SPACE = {
+    'n_hid': [2, 3, 4, 5, 6, 8],
+    'lr': [0.05, 0.1, 0.15, 0.2, 0.25, 0.3],
+    'wr': [0.5, 1.0, 1.5, 2.0],
+    'beta': [0, 1, 2, 3, 5],
+    'threshold': [0.01, 0.05, 0.1, 0.2, 0.5, 1.0]  # SSE threshold
+}
+
 GCM_PARAM_SPACE = {
     'c': [0.5, 1, 2, 4, 6, 8, 10],
     'r': [1],  # City-block for separable dimensions
@@ -44,43 +54,61 @@ GCM_PARAM_SPACE = {
     # w2 = 1 - w1 (attention weights sum to 1)
 }
 
+GCM_SINGLECAT_PARAM_SPACE = {
+    'c': [0.5, 1, 2, 4, 6, 8, 10],
+    'r': [1],  # City-block
+    'phi': [0.5, 1, 2, 4, 6, 8, 10],
+    'w1': np.linspace(0.1, 0.9, 9),
+    'threshold': [0.5, 1.0, 2.0, 5.0, 10.0, 20.0]  # Activation threshold
+}
+
 
 # ============================================================================
 # PARAMETER SAMPLING
 # ============================================================================
 
-def sample_diva_params(n_samples, rng):
+def sample_diva_params(n_samples, rng, single_category=False):
     """Random sampling from DIVA parameter space.
     
     Args:
         n_samples: number of parameter sets to sample
         rng: numpy random generator
+        single_category: if True, sample from single-category param space
     
     Returns:
         list of dicts, each containing one parameter set
     """
+    param_space = DIVA_SINGLECAT_PARAM_SPACE if single_category else DIVA_PARAM_SPACE
+    
     samples = []
     for _ in range(n_samples):
         params = {
-            'n_hid': rng.choice(DIVA_PARAM_SPACE['n_hid']),
-            'lr': rng.choice(DIVA_PARAM_SPACE['lr']),
-            'wr': rng.choice(DIVA_PARAM_SPACE['wr']),
-            'beta': rng.choice(DIVA_PARAM_SPACE['beta'])
+            'n_hid': rng.choice(param_space['n_hid']),
+            'lr': rng.choice(param_space['lr']),
+            'wr': rng.choice(param_space['wr']),
+            'beta': rng.choice(param_space['beta'])
         }
+        if single_category:
+            params['threshold'] = rng.choice(param_space['threshold'])
         samples.append(params)
     return samples
 
 
-def grid_gcm_params():
+def grid_gcm_params(single_category=False):
     """Full grid over GCM parameter space.
+    
+    Args:
+        single_category: if True, use single-category param space
     
     Returns:
         list of dicts, each containing one parameter set
     """
+    param_space = GCM_SINGLECAT_PARAM_SPACE if single_category else GCM_PARAM_SPACE
+    
     samples = []
-    for c in GCM_PARAM_SPACE['c']:
-        for phi in GCM_PARAM_SPACE['phi']:
-            for w1 in GCM_PARAM_SPACE['w1']:
+    for c in param_space['c']:
+        for phi in param_space['phi']:
+            for w1 in param_space['w1']:
                 params = {
                     'c': c,
                     'r': 1,  # Fixed city-block
@@ -88,15 +116,37 @@ def grid_gcm_params():
                     'w1': w1,
                     'w2': 1 - w1
                 }
-                samples.append(params)
+                if single_category:
+                    for threshold in param_space['threshold']:
+                        params_with_thresh = params.copy()
+                        params_with_thresh['threshold'] = threshold
+                        samples.append(params_with_thresh)
+                else:
+                    samples.append(params)
     return samples
+
+
+# ============================================================================
+# HELPER FUNCTIONS
+# ============================================================================
+
+def is_single_category(experiment):
+    """Check if experiment uses single-category learning.
+    
+    Args:
+        experiment: experiment name
+    
+    Returns:
+        True if single-category (only A items in training), False otherwise
+    """
+    return experiment == 'exp3_cond1'
 
 
 # ============================================================================
 # MODEL TRAINING AND TESTING
 # ============================================================================
 
-def train_diva(train_stimuli, train_labels, cfg, rng, n_epochs=32):
+def train_diva(train_stimuli, train_labels, cfg, rng, n_epochs=32, single_category=False):
     """Train DIVA model.
     
     Args:
@@ -105,66 +155,96 @@ def train_diva(train_stimuli, train_labels, cfg, rng, n_epochs=32):
         cfg: DIVA config dict
         rng: numpy random generator
         n_epochs: number of training epochs
+        single_category: if True, use single-category autoencoder
     
     Returns:
         trained parameters dict
     """
-    # Initialize model with correct number of features
     n_feat = train_stimuli.shape[1]
-    iw, ow = diva.get_wts(n_feat, cfg['n_hid'], 2, rng, 
-                          cfg['wr'], 0.0, cfg.get('init', 'uniform'))
-    params = {'iw': iw, 'ow': ow}
     
-    # Encode stimuli
-    x_train = diva.encode(train_stimuli, cfg.get('coding', 'pm1'))
-    
-    # Training loop
-    for epoch in range(n_epochs):
-        order = rng.permutation(len(train_stimuli))
-        for idx in order:
-            diva.trial(params, x_train[idx], train_labels[idx], cfg)
+    if single_category:
+        # Single-category autoencoder
+        iw, ow = diva_singlecat.get_wts(n_feat, cfg['n_hid'], rng,
+                                        cfg['wr'], 0.0, cfg.get('init', 'uniform'))
+        params = {'iw': iw, 'ow': ow}
+        
+        # Encode stimuli
+        x_train = diva_singlecat.encode(train_stimuli, cfg.get('coding', 'pm1'))
+        
+        # Training loop (only A items)
+        for epoch in range(n_epochs):
+            order = rng.permutation(len(train_stimuli))
+            for idx in order:
+                diva_singlecat.trial(params, x_train[idx], cfg)
+    else:
+        # Two-category DIVA
+        iw, ow = diva.get_wts(n_feat, cfg['n_hid'], 2, rng,
+                              cfg['wr'], 0.0, cfg.get('init', 'uniform'))
+        params = {'iw': iw, 'ow': ow}
+        
+        # Encode stimuli
+        x_train = diva.encode(train_stimuli, cfg.get('coding', 'pm1'))
+        
+        # Training loop
+        for epoch in range(n_epochs):
+            order = rng.permutation(len(train_stimuli))
+            for idx in order:
+                diva.trial(params, x_train[idx], train_labels[idx], cfg)
     
     return params
 
 
-def test_diva(params, test_stimuli, cfg):
+def test_diva(params, test_stimuli, cfg, single_category=False):
     """Get DIVA predictions on test items.
     
     Args:
         params: trained DIVA parameters
         test_stimuli: (n_test, n_features) array
         cfg: DIVA config dict
+        single_category: if True, use single-category autoencoder
     
     Returns:
         (n_test, 2) array of category probabilities
     """
-    x_test = diva.encode(test_stimuli, cfg.get('coding', 'pm1'))
-    probs = np.array([diva.response(params, x, cfg) for x in x_test])
+    if single_category:
+        x_test = diva_singlecat.encode(test_stimuli, cfg.get('coding', 'pm1'))
+        probs = np.array([diva_singlecat.response(params, x, cfg) for x in x_test])
+    else:
+        x_test = diva.encode(test_stimuli, cfg.get('coding', 'pm1'))
+        probs = np.array([diva.response(params, x, cfg) for x in x_test])
     return probs
 
 
-def test_gcm(train_stimuli, train_labels, test_stimuli, params):
+def test_gcm(train_stimuli, train_labels, test_stimuli, params, single_category=False):
     """Get GCM predictions on test items.
     
     Args:
         train_stimuli: (n_train, n_features) array (exemplars)
-        train_labels: (n_train,) array of category indices
+        train_labels: (n_train,) array of category indices (ignored if single_category)
         test_stimuli: (n_test, n_features) array
-        params: dict with c, r, phi, w1, w2
+        params: dict with c, r, phi, w1, w2, and threshold (if single_category)
+        single_category: if True, use single-category GCM
     
     Returns:
         (n_test, 2) array of category probabilities
     """
-    # Build GCM params structure
-    n_cat = 2
-    exemplar_labels = np.eye(n_cat)[train_labels]
-    
-    gcm_params = gcm.build_params(train_stimuli.shape[1], exemplar_labels)
-    gcm_params['attention_weights'] = np.array([[params['w1'], params['w2']]])
-    
-    # Get predictions
-    probs = gcm.response(gcm_params, test_stimuli, train_stimuli,
-                        params['c'], params['r'], params['phi'])
+    if single_category:
+        # Single-category GCM
+        gcm_params = gcm_singlecat.build_params(train_stimuli.shape[1],
+                                                params['w1'], params['w2'])
+        probs = gcm_singlecat.response(gcm_params, test_stimuli, train_stimuli,
+                                       params['c'], params['r'], params['phi'],
+                                       params['threshold'])
+    else:
+        # Two-category GCM
+        n_cat = 2
+        exemplar_labels = np.eye(n_cat)[train_labels]
+        
+        gcm_params = gcm.build_params(train_stimuli.shape[1], exemplar_labels)
+        gcm_params['attention_weights'] = np.array([[params['w1'], params['w2']]])
+        
+        probs = gcm.response(gcm_params, test_stimuli, train_stimuli,
+                            params['c'], params['r'], params['phi'])
     
     return probs
 
@@ -177,7 +257,7 @@ def run_apriori_diva(experiment, n_samples=500, n_reps=10, seed=42):
     """Run a priori DIVA simulations.
     
     Args:
-        experiment: 'exp2' or 'exp3'
+        experiment: 'exp2', 'exp3', 'exp3_cond1', or 'exp3_cond2'
         n_samples: number of parameter sets to sample
         n_reps: number of replications per parameter set (DIVA is stochastic)
         seed: random seed
@@ -191,22 +271,29 @@ def run_apriori_diva(experiment, n_samples=500, n_reps=10, seed=42):
     config = load_experiment_config(experiment)
     stim_data = prepare_stimuli_for_models(experiment)
     
+    # Check if single-category
+    single_cat = is_single_category(experiment)
+    
     # Sample parameters
-    param_samples = sample_diva_params(n_samples, rng)
+    param_samples = sample_diva_params(n_samples, rng, single_category=single_cat)
     
     # Run simulations
     results = []
     for param_set in tqdm(param_samples, desc="DIVA parameter sets"):
         # Merge with defaults
-        cfg = {**diva.DEFAULTS, **param_set}
+        if single_cat:
+            cfg = {**diva_singlecat.DEFAULTS, **param_set}
+        else:
+            cfg = {**diva.DEFAULTS, **param_set}
         
         # Run multiple replications
         rep_probs = []
         for rep in range(n_reps):
             params = train_diva(stim_data['train_stimuli'],
                               stim_data['train_labels'],
-                              cfg, rng)
-            probs = test_diva(params, stim_data['test_stimuli'], cfg)
+                              cfg, rng, single_category=single_cat)
+            probs = test_diva(params, stim_data['test_stimuli'], cfg,
+                            single_category=single_cat)
             rep_probs.append(probs)
         
         # Average across replications
@@ -237,7 +324,7 @@ def run_apriori_gcm(experiment, seed=42):
     """Run a priori GCM simulations (full grid).
     
     Args:
-        experiment: 'exp2' or 'exp3'
+        experiment: 'exp2', 'exp3', 'exp3_cond1', or 'exp3_cond2'
         seed: random seed (for consistency, though GCM is deterministic)
     
     Returns:
@@ -247,8 +334,11 @@ def run_apriori_gcm(experiment, seed=42):
     config = load_experiment_config(experiment)
     stim_data = prepare_stimuli_for_models(experiment)
     
+    # Check if single-category
+    single_cat = is_single_category(experiment)
+    
     # Get all parameter combinations
-    param_samples = grid_gcm_params()
+    param_samples = grid_gcm_params(single_category=single_cat)
     
     # Run simulations
     results = []
@@ -256,7 +346,8 @@ def run_apriori_gcm(experiment, seed=42):
         probs = test_gcm(stim_data['train_stimuli'],
                         stim_data['train_labels'],
                         stim_data['test_stimuli'],
-                        param_set)
+                        param_set,
+                        single_category=single_cat)
         
         # Store results (convert numpy types to Python types for JSON)
         param_set_json = {k: int(v) if isinstance(v, (np.integer, np.int64)) else float(v) 
@@ -625,17 +716,17 @@ def main():
     parser.add_argument('--seed', type=int, default=42,
                        help='Random seed')
     parser.add_argument('--output_dir', type=str, default=None,
-                       help='Output directory (default: {experiment}_data/modeling)')
+                       help='Output directory (default: {experiment}_data/modeling/apriori)')
     
     args = parser.parse_args()
     
-    # Set output directory
+    # Set output directory with apriori subdirectory
     if args.output_dir is None:
         if args.experiment.startswith('exp3'):
             exp_dir = 'single_cat_diag_data'
         else:
             exp_dir = 'globloc_data'
-        args.output_dir = f'{exp_dir}/modeling'
+        args.output_dir = f'{exp_dir}/modeling/apriori'
     
     # Run simulations
     print(f"\nRunning a priori simulations for {args.experiment}...")
