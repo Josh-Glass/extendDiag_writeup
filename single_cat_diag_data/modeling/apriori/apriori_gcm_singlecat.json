@@ -1,11 +1,12 @@
 {
   "metadata": {
     "experiment": "exp3_cond1",
-    "timestamp": "2026-12-09T13:49:38.419639",
+    "timestamp": "2026-12-09T14:19:59.937182",
     "filename": "apriori_gcm_singlecat"
   },
   "results": {
-    "model": "gcm",
+    "model": "gcm_singlecat",
+    "architecture": "single_category",
     "n_samples": 2646,
     "seed": 42,
     "predictions": [

@@ -1,11 +1,12 @@
 {
   "metadata": {
     "experiment": "exp3_cond1",
-    "timestamp": "2026-12-09T13:49:37.437733",
+    "timestamp": "2026-12-09T14:19:59.480371",
     "filename": "apriori_autoencoder"
   },
   "results": {
-    "model": "diva",
+    "model": "autoencoder",
+    "architecture": "single_channel",
     "n_samples": 500,
     "n_reps": 10,
     "seed": 42,

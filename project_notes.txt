@@ -528,3 +528,263 @@ also we need to work on the framing of the whole paper to make it more interesti
 
 
 right now, overall the writeup is hinging it's success on the presence of the correlation extension being seen everywhere, instead of just telling the cool scientific story
+
+
+=== SESSION SUMMARY (2024-12-09) ===
+
+MAJOR ACCOMPLISHMENTS:
+
+1. RESOLVED SINGLE-CATEGORY MODELING ARCHITECTURE ISSUE
+   - Identified critical problem: single-category autoencoder was predicting NEGATIVE 
+     difference scores (Y > X) instead of positive (X > Y)
+   - Root cause analysis revealed:
+     * Autoencoder WAS learning the correlation correctly (reconstruction diagnostic proved this)
+     * X items had lower SSE (better reconstruction) than Y items as expected
+     * Problem was in visualization: using wrong probability column (p_cat0 vs p_cat1)
+   - Fixed visualize_apriori_combined() to use p_cat1 (P(A)) for single-category models
+   - Result: DIVA single-category now correctly predicts positive difference scores
+
+2. DIAGNOSTIC TOOLS CREATED
+   - Created diagnose_apriori.py: analyzes item-by-item predictions from a priori results
+   - Created diagnose_reconstruction.py: directly measures SSE for X vs Y items
+   - Reconstruction diagnostic confirmed:
+     * Training items (A): SSE ≈ 0.0004 (excellent reconstruction)
+     * X items: SSE ≈ 0.012-0.190 (good reconstruction, on learned diagonal)
+     * Y items: SSE ≈ 0.117-0.299 (poor reconstruction, violates learned correlation)
+     * Difference: X items consistently 0.10-0.14 lower SSE than Y items
+   - This proves the autoencoder learns feature correlations from single-category training
+
+3. EXPANDED MODEL COMPARISON FRAMEWORK
+   - Added support for running all 4 model variants simultaneously:
+     * DIVA (two-channel divergent autoencoder)
+     * Autoencoder (single-channel autoencoder with threshold)
+     * GCM (two-category exemplar model)
+     * GCM_singlecat (single-category exemplar model with threshold)
+   - Modified run_apriori_diva() and run_apriori_gcm() to accept force_architecture parameter
+     * force_architecture='single' → single-category version
+     * force_architecture='two' → two-category version
+     * force_architecture=None → auto-detect based on experiment
+   - Added --model all option to run all 4 variants in one command
+   - Each model variant saves to separate JSON file with distinct naming
+
+4. ADDED r PARAMETER TO GCM
+   - Expanded GCM parameter space to include distance metric:
+     * r=1: city-block distance (original)
+     * r=2: Euclidean distance
+   - This matches DIVA's parameter count (both now have 4 free params for two-category)
+   - Updated both run_apriori.py and run_fitting.py to optimize over r
+   - Makes model comparison more fair and comprehensive
+
+5. IMPROVED VISUALIZATION FOR 4-MODEL COMPARISON
+   - Initial attempt: overlay all 4 models on single plot
+     * Problem: too crowded, curves hard to distinguish
+   - Solution: two-panel layout
+     * Left panel: Two-category models (GCM in gold, DIVA in crimson)
+     * Right panel: Single-category models (GCM in orange, Autoencoder in dark red)
+   - Benefits:
+     * Cleaner visual comparison within each architecture type
+     * Easier to see model differences
+     * Both panels share x-axis for cross-panel comparison
+     * Each panel has independent y-axis scaling for optimal visibility
+   - Behavioral marker appears on both panels
+   - Filename includes all models plotted (e.g., apriori_combined_xvsy_cond1_gcm_gcmsc_diva_ae.pdf)
+
+6. ENHANCED OUTPUT ORGANIZATION
+   - All a priori outputs now save to: {experiment}_data/modeling/apriori/
+   - All post-hoc fitting outputs save to: {experiment}_data/modeling/posthoc/
+   - Filenames include model variant and condition for clarity:
+     * apriori_diva.json (two-channel DIVA)
+     * apriori_autoencoder.json (single-channel autoencoder)
+     * apriori_gcm.json (two-category GCM)
+     * apriori_gcm_singlecat.json (single-category GCM)
+   - Visualization filenames indicate which models are included
+
+7. ADDED PROGRESS BARS TO FITTING
+   - Implemented tqdm progress bars for all optimization methods:
+     * CMA-ES: shows iteration count and current best MSE
+     * Nelder-Mead: shows iteration count with callback
+     * Final DIVA predictions: shows replication progress
+   - Makes long-running optimizations transparent and monitorable
+   - Helps identify if optimization is stuck or converging
+
+KEY INSIGHTS:
+
+1. SINGLE-CATEGORY AUTOENCODER IS VALID
+   - The autoencoder DOES learn feature correlations from single-category training
+   - Reconstruction error correctly distinguishes X items (on diagonal) from Y items (off diagonal)
+   - The threshold parameter converts continuous SSE to binary classification
+   - This is theoretically sound: learners can extract correlations without contrasting category
+
+2. THRESHOLD AS FREE PARAMETER
+   - Making threshold a free parameter for both single-category models:
+     * Keeps parameter counts matched (DIVA and GCM both have 5 params for single-category)
+     * Allows fitting to find optimal decision criterion
+     * Theoretically justified: "how much evidence is needed to classify as A?"
+   - Focusing (beta) and response determinism (phi) still work with threshold approach
+   - These parameters modulate the evidence, threshold determines the decision
+
+3. MODEL ARCHITECTURE MATTERS
+   - Two-channel DIVA: learns correlation via divergent reconstruction targets
+   - Single-channel autoencoder: learns correlation via reconstruction of single category
+   - Two-category GCM: similarity to both categories determines classification
+   - Single-category GCM: similarity to one category + threshold determines classification
+   - All four architectures are theoretically motivated and empirically testable
+
+4. VISUALIZATION STRATEGY
+   - Two-panel layout is optimal for 4-model comparison
+   - Allows within-architecture comparison (2-cat vs 1-cat for each model type)
+   - Allows between-architecture comparison (DIVA vs GCM within each panel)
+   - Maintains publication-ready aesthetic
+
+TECHNICAL DETAILS:
+
+1. Fixed probability column selection in visualize_apriori_combined():
+   - Check model_results.get('architecture') to determine single vs two category
+   - Use p_cat1 (P(A)) for single-category models
+   - Use p_cat0 (P(category 0)) for two-category models
+   - This ensures difference scores have correct sign
+
+2. Restructured visualize_apriori_combined() to process all models uniformly:
+   - Single loop over results_mapping dictionary
+   - Computes difference scores for all available models
+   - Stores in model_diffs dictionary
+   - Plots from model_diffs in two-panel layout
+
+3. Added force_architecture parameter to model running functions:
+   - Allows explicit control over architecture regardless of experiment type
+   - Enables running all 4 variants on same experiment for comparison
+   - Maintains backward compatibility with auto-detection
+
+4. GCM parameter space expansion:
+   - Added r to GCM_PARAM_SPACE: [1, 2]
+   - Added r to GCM_SINGLECAT_PARAM_SPACE: [1, 2]
+   - Updated grid_gcm_params() to iterate over r
+   - Updated objective_gcm() to accept r in params_array
+   - Updated fit_gcm() to optimize over r
+
+CURRENT STATUS:
+✓ Single-category autoencoder validated and working correctly
+✓ All 4 model variants can be run and compared
+✓ Two-panel visualization provides clear model comparison
+✓ Progress bars added to fitting pipeline
+✓ Output organization improved (apriori/ and posthoc/ subdirectories)
+✓ GCM now includes distance metric parameter (r)
+✓ Diagnostic tools available for troubleshooting
+
+READY TO RUN:
+```bash
+# Run all 4 models for exp3_cond1
+python model_code/run_apriori.py --experiment exp3_cond1 --model all
+
+# Run all 4 models for exp3_cond2
+python model_code/run_apriori.py --experiment exp3_cond2 --model all
+
+# Run post-hoc fitting (when ready)
+python model_code/run_fitting.py --experiment exp3 --models both
+```
+
+NEXT SESSION PRIORITIES:
+
+1. RUN FULL A PRIORI SIMULATIONS FOR ALL 4 MODELS
+   - Execute for both exp3_cond1 and exp3_cond2
+   - Review two-panel visualizations
+   - Confirm all 4 models produce sensible predictions
+   - Expected patterns:
+     * Two-category models: should show similar patterns to previous runs
+     * Single-category models: should show positive difference scores (X > Y)
+     * DIVA variants: should predict larger X-Y difference than GCM variants
+     * Behavioral data should fall on DIVA prediction peaks
+
+2. REVIEW AND INTERPRET A PRIORI RESULTS
+   - Compare two-category vs single-category versions of each model
+   - Does architecture matter? (two-channel vs single-channel DIVA)
+   - Does category structure matter? (two-category vs single-category GCM)
+   - Which model variant best captures behavioral pattern?
+
+3. UPDATE RUN_FITTING.PY FOR 4-MODEL FRAMEWORK
+   - Add support for fitting autoencoder (single-channel DIVA)
+   - Add support for fitting gcm_singlecat
+   - Ensure all 4 models can be fit and compared
+   - Update comparison visualizations for 4-model framework
+
+4. DECIDE ON MODELING STRATEGY FOR PAPER
+   - Should we report all 4 model variants or focus on subset?
+   - Options:
+     a) Report only architecturally-matched models (two-channel DIVA + two-category GCM)
+     b) Report all 4 variants to show architecture effects
+     c) Report condition-matched models (single-category for cond1, two-category for cond2)
+   - Consider: what story do we want to tell?
+   - Consider: what's most informative for readers?
+
+5. CONSIDER POOLING CONDITIONS
+   - Behavioral analysis showed no difference between conditions (p=.987)
+   - Both conditions show ~0.09 difference score
+   - Could pool data for more powerful model comparison
+   - Would simplify analysis and increase sample size
+   - Implementation: add 'exp3_pooled' to modeling_utils.py
+
+6. PLAN EXPERIMENT 2 MODELING
+   - After Exp3 modeling is complete and validated
+   - Add exp2 configuration to modeling_utils.py
+   - Expected: GCM should fit better (similarity-based pattern)
+   - Will provide nice contrast to Exp3 (where DIVA fits better)
+
+OPEN QUESTIONS:
+
+1. Should we use two-category DIVA for Condition 1 (Generative Study)?
+   - Pro: matches the task (participants made A vs NotA decisions)
+   - Pro: simpler (no threshold parameter)
+   - Con: NotA channel is untrained (random weights)
+   - Current approach: use single-category autoencoder for cond1
+   - Alternative: use two-category DIVA with only A channel trained
+
+2. How to report model comparison with 4 variants?
+   - Could report all 4 and discuss architecture effects
+   - Could focus on "best" variant of each model type
+   - Could report condition-matched variants only
+   - Need to decide based on what's most informative
+
+3. Should we fit to pooled data or separate conditions?
+   - Pooling increases power but loses condition-specific information
+   - Separate fitting allows testing if parameters differ by condition
+   - Could do both: pooled for main analysis, separate for robustness check
+
+4. How to handle the r parameter in GCM?
+   - Now that GCM has 4 free parameters (matching DIVA), is comparison fair?
+   - Should we report which distance metric (city-block vs Euclidean) fits better?
+   - Does r parameter choice affect conclusions?
+
+FILES MODIFIED THIS SESSION:
+- model_code/run_apriori.py (major restructuring for 4-model framework)
+- model_code/run_fitting.py (added r parameter, progress bars, output organization)
+- model_code/diagnose_apriori.py (created)
+- model_code/diagnose_reconstruction.py (created)
+- project_notes.txt (this update)
+
+FILES READY FOR PRODUCTION:
+- model_code/run_apriori.py --experiment exp3_cond1 --model all
+- model_code/run_apriori.py --experiment exp3_cond2 --model all
+- model_code/run_fitting.py --experiment exp3 --models both (needs update for 4-model framework)
+
+COMPUTATIONAL NOTES:
+- A priori simulations with --model all will take longer (4 models instead of 2)
+- Estimated time: 1-2 hours for DIVA variants (500 samples × 10 reps × 2 architectures)
+- GCM variants are fast (deterministic, full grid)
+- Consider running overnight if needed
+- Use screen/tmux for long-running jobs
+
+VALIDATION CHECKLIST:
+✓ Autoencoder learns correlations correctly (reconstruction diagnostic confirms)
+✓ Probability columns selected correctly (p_cat1 for single-category)
+✓ Difference scores have correct sign (X > Y for autoencoder)
+✓ Visualization shows all 4 models clearly (two-panel layout)
+✓ Output files named distinctly (includes model variant and condition)
+✓ Progress bars working (CMA-ES, Nelder-Mead, final predictions)
+✓ Directory organization improved (apriori/ and posthoc/ subdirectories)
+
+THEORETICAL INSIGHTS:
+- Single-category learning CAN support correlation-based generalization
+- Autoencoder architecture extracts correlations without contrasting category
+- Threshold parameter is theoretically justified decision criterion
+- Four model variants test different architectural and structural assumptions
+- Comparison reveals which assumptions best explain human generalization

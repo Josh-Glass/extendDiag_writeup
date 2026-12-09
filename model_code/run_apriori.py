@@ -253,7 +253,7 @@ def test_gcm(train_stimuli, train_labels, test_stimuli, params, single_category=
 # A PRIORI SIMULATION
 # ============================================================================
 
-def run_apriori_diva(experiment, n_samples=500, n_reps=10, seed=42):
+def run_apriori_diva(experiment, n_samples=500, n_reps=10, seed=42, force_architecture=None):
     """Run a priori DIVA simulations.
     
     Args:
@@ -261,6 +261,7 @@ def run_apriori_diva(experiment, n_samples=500, n_reps=10, seed=42):
         n_samples: number of parameter sets to sample
         n_reps: number of replications per parameter set (DIVA is stochastic)
         seed: random seed
+        force_architecture: 'single' or 'two' to override automatic detection, None for auto
     
     Returns:
         dict with results
@@ -271,8 +272,17 @@ def run_apriori_diva(experiment, n_samples=500, n_reps=10, seed=42):
     config = load_experiment_config(experiment)
     stim_data = prepare_stimuli_for_models(experiment)
     
-    # Check if single-category
-    single_cat = is_single_category(experiment)
+    # Determine architecture
+    if force_architecture == 'single':
+        single_cat = True
+        model_name = 'autoencoder'
+    elif force_architecture == 'two':
+        single_cat = False
+        model_name = 'diva'
+    else:
+        # Auto-detect based on experiment
+        single_cat = is_single_category(experiment)
+        model_name = 'autoencoder' if single_cat else 'diva'
     
     # Sample parameters
     param_samples = sample_diva_params(n_samples, rng, single_category=single_cat)
@@ -312,7 +322,8 @@ def run_apriori_diva(experiment, n_samples=500, n_reps=10, seed=42):
             })
     
     return {
-        'model': 'diva',
+        'model': model_name,
+        'architecture': 'single_channel' if single_cat else 'two_channel',
         'n_samples': n_samples,
         'n_reps': n_reps,
         'seed': seed,
@@ -320,12 +331,13 @@ def run_apriori_diva(experiment, n_samples=500, n_reps=10, seed=42):
     }
 
 
-def run_apriori_gcm(experiment, seed=42):
+def run_apriori_gcm(experiment, seed=42, force_architecture=None):
     """Run a priori GCM simulations (full grid).
     
     Args:
         experiment: 'exp2', 'exp3', 'exp3_cond1', or 'exp3_cond2'
         seed: random seed (for consistency, though GCM is deterministic)
+        force_architecture: 'single' or 'two' to override automatic detection, None for auto
     
     Returns:
         dict with results
@@ -334,8 +346,17 @@ def run_apriori_gcm(experiment, seed=42):
     config = load_experiment_config(experiment)
     stim_data = prepare_stimuli_for_models(experiment)
     
-    # Check if single-category
-    single_cat = is_single_category(experiment)
+    # Determine architecture
+    if force_architecture == 'single':
+        single_cat = True
+        model_name = 'gcm_singlecat'
+    elif force_architecture == 'two':
+        single_cat = False
+        model_name = 'gcm'
+    else:
+        # Auto-detect based on experiment
+        single_cat = is_single_category(experiment)
+        model_name = 'gcm_singlecat' if single_cat else 'gcm'
     
     # Get all parameter combinations
     param_samples = grid_gcm_params(single_category=single_cat)
@@ -362,7 +383,8 @@ def run_apriori_gcm(experiment, seed=42):
             })
     
     return {
-        'model': 'gcm',
+        'model': model_name,
+        'architecture': 'single_category' if single_cat else 'two_category',
         'n_samples': len(param_samples),
         'seed': seed,
         'predictions': results
@@ -394,122 +416,135 @@ def visualize_apriori_combined(diva_results, gcm_results, experiment, output_dir
     config = load_experiment_config(experiment)
     critical_items = config['critical_items']
     
-    # Track which models are available for filename generation
-    available_models = ['gcm', 'diva']  # These are required
+    # Build results mapping for processing
+    results_mapping = {
+        'gcm': gcm_results,
+        'diva': diva_results
+    }
+    
     if gcm_singlecat_results is not None:
-        available_models.append('gcmsc')
+        results_mapping['gcm_singlecat'] = gcm_singlecat_results
     if autoencoder_results is not None:
-        available_models.append('ae')
+        results_mapping['autoencoder'] = autoencoder_results
+    
+    # Determine order for plotting and filename
+    plot_order = ['gcm', 'gcm_singlecat', 'diva', 'autoencoder']
+    models_to_plot_list = [(key, results_mapping[key]) for key in plot_order 
+                           if key in results_mapping and results_mapping[key] is not None]
+    
+    # Build available_models list for filename (abbreviated names)
+    name_map = {'gcm': 'gcm', 'gcm_singlecat': 'gcmsc', 
+                'diva': 'diva', 'autoencoder': 'ae'}
+    available_models = [name_map[key] for key, _ in models_to_plot_list]
     
     # For exp3: compute X - Y difference score
     if experiment.startswith('exp3'):
         x_items = [i for i in critical_items if i.startswith('X')]
         y_items = [i for i in critical_items if i.startswith('Y')]
         
-        # Process DIVA results
-        diva_df = pd.DataFrame(diva_results['predictions'])
-        single_cat = is_single_category(experiment)
+        # Process ALL models in results_mapping
+        model_diffs = {}
+        summary = {}
         
-        if single_cat:
-            diva_group_cols = ['n_hid', 'lr', 'wr', 'beta', 'threshold']
-        else:
-            diva_group_cols = ['n_hid', 'lr', 'wr', 'beta']
+        for model_key, model_results in results_mapping.items():
+            if model_results is None:
+                continue
+            
+            # Process this model's results
+            model_df = pd.DataFrame(model_results['predictions'])
+            
+            # Check actual architecture from results metadata
+            model_arch = model_results.get('architecture', '')
+            is_single_arch = 'single' in model_arch  # 'single_channel' or 'single_category'
+            
+            # Determine grouping columns based on model type AND architecture
+            if model_key in ['gcm', 'gcm_singlecat']:
+                if is_single_arch:
+                    group_cols = ['c', 'phi', 'w1', 'threshold']
+                else:
+                    group_cols = ['c', 'phi', 'w1']
+            else:  # diva or autoencoder
+                if is_single_arch:
+                    group_cols = ['n_hid', 'lr', 'wr', 'beta', 'threshold']
+                else:
+                    group_cols = ['n_hid', 'lr', 'wr', 'beta']
+            
+            # Use p_cat1 (P(A)) for single-category, p_cat0 for two-category
+            prob_col = 'p_cat1' if is_single_arch else 'p_cat0'
+            
+            model_x = model_df[model_df['item_id'].isin(x_items)].groupby(group_cols)[prob_col].mean()
+            model_y = model_df[model_df['item_id'].isin(y_items)].groupby(group_cols)[prob_col].mean()
+            model_diff = (model_x - model_y).values
+            
+            model_diffs[model_key] = model_diff
+            
+            # Store summary stats
+            summary[model_key] = {
+                'mean_diff': float(model_diff.mean()),
+                'sd_diff': float(model_diff.std()),
+                'median_diff': float(np.median(model_diff)),
+                'min_diff': float(model_diff.min()),
+                'max_diff': float(model_diff.max()),
+                'n_positive': int((model_diff > 0).sum()),
+                'n_total': len(model_diff)
+            }
         
-        # Use p_cat1 (P(A)) for single-category, p_cat0 for two-category
-        prob_col = 'p_cat1' if single_cat else 'p_cat0'
+        # Create two-panel plot: two-category models vs single-category models
+        fig, axes = plt.subplots(1, 2, figsize=(14, 6))
         
-        diva_x = diva_df[diva_df['item_id'].isin(x_items)].groupby(diva_group_cols)[prob_col].mean()
-        diva_y = diva_df[diva_df['item_id'].isin(y_items)].groupby(diva_group_cols)[prob_col].mean()
-        diva_diff = (diva_x - diva_y).values
-        
-        # Process GCM results
-        gcm_df = pd.DataFrame(gcm_results['predictions'])
-        
-        if single_cat:
-            gcm_group_cols = ['c', 'phi', 'w1', 'threshold']
-        else:
-            gcm_group_cols = ['c', 'phi', 'w1']
-        
-        # Use p_cat1 (P(A)) for single-category, p_cat0 for two-category
-        prob_col = 'p_cat1' if single_cat else 'p_cat0'
-        
-        gcm_x = gcm_df[gcm_df['item_id'].isin(x_items)].groupby(gcm_group_cols)[prob_col].mean()
-        gcm_y = gcm_df[gcm_df['item_id'].isin(y_items)].groupby(gcm_group_cols)[prob_col].mean()
-        gcm_diff = (gcm_x - gcm_y).values
-        
-        # Create smooth density curves using KDE - Exp1 style
-        fig, ax = plt.subplots(figsize=(6, 6))
-        
-        # Set up x-axis range - wide view to match Exp1 style, but expand if data exceeds it
-        data_min = min(gcm_diff.min(), diva_diff.min())
-        data_max = max(gcm_diff.max(), diva_diff.max())
+        # Set up x-axis range - wide view to match Exp1 style
+        all_diffs = np.concatenate(list(model_diffs.values()))
+        data_min = all_diffs.min()
+        data_max = all_diffs.max()
         x_min = min(-0.2, data_min - 0.05)
         x_max = max(0.8, data_max + 0.05)
         x_range = np.linspace(x_min, x_max, 300)
         
-        # Plot all available models
-        models_to_plot = []
+        # Define model properties: (label, color, alpha)
+        model_properties = {
+            'gcm': ('GCM', '#FFD700', 0.7),                    # Gold
+            'gcm_singlecat': ('GCM', '#FF8C00', 0.7),          # Dark orange
+            'diva': ('DIVA', '#DC143C', 0.7),                  # Crimson
+            'autoencoder': ('Autoencoder', '#8B0000', 0.7)     # Dark red
+        }
         
-        # GCM (two-category) - yellow
-        gcm_kde = stats.gaussian_kde(gcm_diff)
-        gcm_density = gcm_kde(x_range)
-        models_to_plot.append(('GCM', gcm_density, 'yellow', 1.0))
+        # LEFT PANEL: Two-category models (GCM + DIVA)
+        ax = axes[0]
+        two_cat_models = []
         
-        # GCM single-category - orange (if available)
-        if gcm_singlecat_results is not None:
-            gcm_sc_df = pd.DataFrame(gcm_singlecat_results['predictions'])
-            if single_cat:
-                gcm_sc_group_cols = ['c', 'phi', 'w1', 'threshold']
-            else:
-                gcm_sc_group_cols = ['c', 'phi', 'w1']
-            prob_col = 'p_cat1' if single_cat else 'p_cat0'
-            gcm_sc_x = gcm_sc_df[gcm_sc_df['item_id'].isin(x_items)].groupby(gcm_sc_group_cols)[prob_col].mean()
-            gcm_sc_y = gcm_sc_df[gcm_sc_df['item_id'].isin(y_items)].groupby(gcm_sc_group_cols)[prob_col].mean()
-            gcm_sc_diff = (gcm_sc_x - gcm_sc_y).values
-            gcm_sc_kde = stats.gaussian_kde(gcm_sc_diff)
-            gcm_sc_density = gcm_sc_kde(x_range)
-            models_to_plot.append(('GCM-SC', gcm_sc_density, 'orange', 0.8))
+        if 'gcm' in model_diffs:
+            label, color, alpha = model_properties['gcm']
+            model_diff = model_diffs['gcm']
+            model_kde = stats.gaussian_kde(model_diff)
+            model_density = model_kde(x_range)
+            two_cat_models.append((label, model_density, color, alpha))
         
-        # DIVA (two-channel) - red
-        diva_kde = stats.gaussian_kde(diva_diff)
-        diva_density = diva_kde(x_range)
-        models_to_plot.append(('DIVA', diva_density, 'red', 0.7))
+        if 'diva' in model_diffs:
+            label, color, alpha = model_properties['diva']
+            model_diff = model_diffs['diva']
+            model_kde = stats.gaussian_kde(model_diff)
+            model_density = model_kde(x_range)
+            two_cat_models.append((label, model_density, color, alpha))
         
-        # Autoencoder (single-channel) - darkred (if available)
-        if autoencoder_results is not None:
-            ae_df = pd.DataFrame(autoencoder_results['predictions'])
-            if single_cat:
-                ae_group_cols = ['n_hid', 'lr', 'wr', 'beta', 'threshold']
-            else:
-                ae_group_cols = ['n_hid', 'lr', 'wr', 'beta']
-            prob_col = 'p_cat1' if single_cat else 'p_cat0'
-            ae_x = ae_df[ae_df['item_id'].isin(x_items)].groupby(ae_group_cols)[prob_col].mean()
-            ae_y = ae_df[ae_df['item_id'].isin(y_items)].groupby(ae_group_cols)[prob_col].mean()
-            ae_diff = (ae_x - ae_y).values
-            ae_kde = stats.gaussian_kde(ae_diff)
-            ae_density = ae_kde(x_range)
-            models_to_plot.append(('Autoencoder', ae_density, 'darkred', 0.6))
-        
-        # Plot in reverse order so first model is on top
-        for label, density, color, alpha in reversed(models_to_plot):
+        # Plot two-category models (reverse order so first is on top)
+        for label, density, color, alpha in reversed(two_cat_models):
             ax.fill_between(x_range, 0, density,
                            facecolor=color, edgecolor='black',
-                           linewidth=2, label=label, alpha=alpha)
+                           linewidth=2.5, label=label, alpha=alpha)
         
-        # Add vertical line for behavioral result (if available)
+        # Add behavioral marker
         import json
         behavioral_file = 'single_cat_diag_data/behavioral_xvsy.json'
         try:
             with open(behavioral_file, 'r') as f:
                 behavioral_data = json.load(f)
             
-            # Determine which condition to use based on experiment
             if experiment == 'exp3_cond1':
                 cond_key = 'condition_1'
             elif experiment == 'exp3_cond2':
                 cond_key = 'condition_2'
             else:
-                cond_key = 'condition_2'  # Default to classification
+                cond_key = 'condition_2'
             
             behavioral_diff = behavioral_data[cond_key]['mean_diff']
             
@@ -519,25 +554,70 @@ def visualize_apriori_combined(diva_results, gcm_results, experiment, output_dir
         except (FileNotFoundError, KeyError) as e:
             print(f"Warning: Could not load behavioral data ({e}), skipping marker")
         
-        # Styling to match Exp1
+        # Styling for left panel
         ax.set_xlim(x_min, x_max)
-        ax.set_ylim(0, max(gcm_density.max(), diva_density.max()) * 1.1)
+        max_density_left = max(density.max() for _, density, _, _ in two_cat_models) if two_cat_models else 1
+        ax.set_ylim(0, max_density_left * 1.1)
         ax.set_xlabel('Difference Score (X − Y)', fontsize=14)
         ax.set_ylabel('Density', fontsize=14)
+        ax.set_title('Two-Category Models', fontsize=16, fontweight='bold')
         ax.legend(loc='upper right', fontsize=12, frameon=True, 
                  fancybox=False, edgecolor='black')
-        
-        # Add horizontal gridlines
         ax.yaxis.grid(True, linestyle='-', alpha=0.3, linewidth=0.5, color='gray')
-        ax.set_axisbelow(True)  # Put gridlines behind data
-        
-        # Remove top and right spines
+        ax.set_axisbelow(True)
         ax.spines['top'].set_visible(False)
         ax.spines['right'].set_visible(False)
         ax.spines['left'].set_linewidth(1.5)
         ax.spines['bottom'].set_linewidth(1.5)
+        ax.tick_params(axis='both', which='major', labelsize=12, width=1.5)
         
-        # Adjust tick parameters
+        # RIGHT PANEL: Single-category models (GCM_singlecat + Autoencoder)
+        ax = axes[1]
+        single_cat_models = []
+        
+        if 'gcm_singlecat' in model_diffs:
+            label, color, alpha = model_properties['gcm_singlecat']
+            model_diff = model_diffs['gcm_singlecat']
+            model_kde = stats.gaussian_kde(model_diff)
+            model_density = model_kde(x_range)
+            single_cat_models.append((label, model_density, color, alpha))
+        
+        if 'autoencoder' in model_diffs:
+            label, color, alpha = model_properties['autoencoder']
+            model_diff = model_diffs['autoencoder']
+            model_kde = stats.gaussian_kde(model_diff)
+            model_density = model_kde(x_range)
+            single_cat_models.append((label, model_density, color, alpha))
+        
+        # Plot single-category models (reverse order so first is on top)
+        for label, density, color, alpha in reversed(single_cat_models):
+            ax.fill_between(x_range, 0, density,
+                           facecolor=color, edgecolor='black',
+                           linewidth=2.5, label=label, alpha=alpha)
+        
+        # Add behavioral marker
+        try:
+            ax.axvline(behavioral_diff, color='black', linestyle='-', linewidth=2)
+            ax.text(behavioral_diff, ax.get_ylim()[1] * 0.5, 'Behavioral',
+                   rotation=90, va='bottom', ha='right', fontsize=11)
+        except (NameError, UnboundLocalError):
+            pass  # behavioral_diff not loaded
+        
+        # Styling for right panel
+        ax.set_xlim(x_min, x_max)
+        max_density_right = max(density.max() for _, density, _, _ in single_cat_models) if single_cat_models else 1
+        ax.set_ylim(0, max_density_right * 1.1)
+        ax.set_xlabel('Difference Score (X − Y)', fontsize=14)
+        ax.set_ylabel('Density', fontsize=14)
+        ax.set_title('Single-Category Models', fontsize=16, fontweight='bold')
+        ax.legend(loc='upper right', fontsize=12, frameon=True, 
+                 fancybox=False, edgecolor='black')
+        ax.yaxis.grid(True, linestyle='-', alpha=0.3, linewidth=0.5, color='gray')
+        ax.set_axisbelow(True)
+        ax.spines['top'].set_visible(False)
+        ax.spines['right'].set_visible(False)
+        ax.spines['left'].set_linewidth(1.5)
+        ax.spines['bottom'].set_linewidth(1.5)
         ax.tick_params(axis='both', which='major', labelsize=12, width=1.5)
         
         # Tight layout
@@ -560,51 +640,7 @@ def visualize_apriori_combined(diva_results, gcm_results, experiment, output_dir
         fig.savefig(output_path / f'apriori_combined_xvsy{suffix}_{models_str}.png', dpi=300, bbox_inches='tight')
         plt.close()
         
-        # Return summary stats for text file
-        summary = {
-            'diva': {
-                'mean_diff': float(diva_diff.mean()),
-                'sd_diff': float(diva_diff.std()),
-                'median_diff': float(np.median(diva_diff)),
-                'min_diff': float(diva_diff.min()),
-                'max_diff': float(diva_diff.max()),
-                'n_positive': int((diva_diff > 0).sum()),
-                'n_total': len(diva_diff)
-            },
-            'gcm': {
-                'mean_diff': float(gcm_diff.mean()),
-                'sd_diff': float(gcm_diff.std()),
-                'median_diff': float(np.median(gcm_diff)),
-                'min_diff': float(gcm_diff.min()),
-                'max_diff': float(gcm_diff.max()),
-                'n_positive': int((gcm_diff > 0).sum()),
-                'n_total': len(gcm_diff)
-            }
-        }
-        
-        # Add autoencoder stats if available
-        if autoencoder_results is not None:
-            summary['autoencoder'] = {
-                'mean_diff': float(ae_diff.mean()),
-                'sd_diff': float(ae_diff.std()),
-                'median_diff': float(np.median(ae_diff)),
-                'min_diff': float(ae_diff.min()),
-                'max_diff': float(ae_diff.max()),
-                'n_positive': int((ae_diff > 0).sum()),
-                'n_total': len(ae_diff)
-            }
-        
-        # Add GCM single-category stats if available
-        if gcm_singlecat_results is not None:
-            summary['gcm_singlecat'] = {
-                'mean_diff': float(gcm_sc_diff.mean()),
-                'sd_diff': float(gcm_sc_diff.std()),
-                'median_diff': float(np.median(gcm_sc_diff)),
-                'min_diff': float(gcm_sc_diff.min()),
-                'max_diff': float(gcm_sc_diff.max()),
-                'n_positive': int((gcm_sc_diff > 0).sum()),
-                'n_total': len(gcm_sc_diff)
-            }
+        # summary was already built in the first loop above
         
     else:  # exp2
         # For exp2: create side-by-side plots for T3 and T4
@@ -831,51 +867,47 @@ def main():
     results = {}
     single_cat = is_single_category(args.experiment)
     
-    # Run DIVA
+    # Run DIVA (two-channel) - force two-channel architecture
     if 'diva' in models_to_run:
         print(f"\n{'='*80}")
-        print(f"Running DIVA simulation...")
+        print(f"Running DIVA simulation (two-channel)...")
         print(f"{'='*80}")
         results['diva'] = run_apriori_diva(args.experiment, args.n_samples, 
-                                          args.n_reps, args.seed)
+                                          args.n_reps, args.seed,
+                                          force_architecture='two')
         save_results(results['diva'], args.experiment, args.output_dir,
                     'apriori_diva')
     
-    # Run Autoencoder (only for single-category experiments)
+    # Run Autoencoder (single-channel)
     if 'autoencoder' in models_to_run:
         print(f"\n{'='*80}")
         print(f"Running Autoencoder simulation (single-channel DIVA)...")
         print(f"{'='*80}")
-        if single_cat:
-            # Note: run_apriori_diva automatically uses single-channel for exp3_cond1
-            results['autoencoder'] = run_apriori_diva(args.experiment, args.n_samples,
-                                                      args.n_reps, args.seed)
-            save_results(results['autoencoder'], args.experiment, args.output_dir,
-                        'apriori_autoencoder')
-        else:
-            print("Autoencoder only available for single-category experiments (exp3_cond1)")
+        results['autoencoder'] = run_apriori_diva(args.experiment, args.n_samples,
+                                                  args.n_reps, args.seed,
+                                                  force_architecture='single')
+        save_results(results['autoencoder'], args.experiment, args.output_dir,
+                    'apriori_autoencoder')
     
-    # Run GCM
+    # Run GCM (two-category) - force two-category architecture
     if 'gcm' in models_to_run:
         print(f"\n{'='*80}")
-        print(f"Running GCM simulation...")
+        print(f"Running GCM simulation (two-category)...")
         print(f"{'='*80}")
-        results['gcm'] = run_apriori_gcm(args.experiment, args.seed)
+        results['gcm'] = run_apriori_gcm(args.experiment, args.seed,
+                                        force_architecture='two')
         save_results(results['gcm'], args.experiment, args.output_dir,
                     'apriori_gcm')
     
-    # Run GCM single-category (only for single-category experiments)
+    # Run GCM single-category
     if 'gcm_singlecat' in models_to_run:
         print(f"\n{'='*80}")
         print(f"Running GCM simulation (single-category)...")
         print(f"{'='*80}")
-        if single_cat:
-            # Note: run_apriori_gcm automatically uses single-channel for exp3_cond1
-            results['gcm_singlecat'] = run_apriori_gcm(args.experiment, args.seed)
-            save_results(results['gcm_singlecat'], args.experiment, args.output_dir,
-                        'apriori_gcm_singlecat')
-        else:
-            print("Single-category GCM only available for single-category experiments (exp3_cond1)")
+        results['gcm_singlecat'] = run_apriori_gcm(args.experiment, args.seed,
+                                                   force_architecture='single')
+        save_results(results['gcm_singlecat'], args.experiment, args.output_dir,
+                    'apriori_gcm_singlecat')
     
     # Create combined visualization if we have at least DIVA and GCM results
     if 'diva' in results and 'gcm' in results:
