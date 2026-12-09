@@ -373,14 +373,17 @@ def run_apriori_gcm(experiment, seed=42):
 # VISUALIZATION
 # ============================================================================
 
-def visualize_apriori_combined(diva_results, gcm_results, experiment, output_dir):
-    """Create Exp1-style visualization with both models overlaid.
+def visualize_apriori_combined(diva_results, gcm_results, experiment, output_dir,
+                               autoencoder_results=None, gcm_singlecat_results=None):
+    """Create Exp1-style visualization with models overlaid.
     
     Args:
-        diva_results: dict from run_apriori_diva
-        gcm_results: dict from run_apriori_gcm
+        diva_results: dict from run_apriori_diva (two-channel)
+        gcm_results: dict from run_apriori_gcm (two-category)
         experiment: 'exp2', 'exp3', 'exp3_cond1', or 'exp3_cond2'
         output_dir: where to save plots
+        autoencoder_results: optional dict for single-channel DIVA
+        gcm_singlecat_results: optional dict for single-category GCM
     
     Returns:
         dict with summary statistics for text file
@@ -391,6 +394,13 @@ def visualize_apriori_combined(diva_results, gcm_results, experiment, output_dir
     config = load_experiment_config(experiment)
     critical_items = config['critical_items']
     
+    # Track which models are available for filename generation
+    available_models = ['gcm', 'diva']  # These are required
+    if gcm_singlecat_results is not None:
+        available_models.append('gcmsc')
+    if autoencoder_results is not None:
+        available_models.append('ae')
+    
     # For exp3: compute X - Y difference score
     if experiment.startswith('exp3'):
         x_items = [i for i in critical_items if i.startswith('X')]
@@ -398,16 +408,33 @@ def visualize_apriori_combined(diva_results, gcm_results, experiment, output_dir
         
         # Process DIVA results
         diva_df = pd.DataFrame(diva_results['predictions'])
-        diva_group_cols = ['n_hid', 'lr', 'wr', 'beta']
-        diva_x = diva_df[diva_df['item_id'].isin(x_items)].groupby(diva_group_cols)['p_cat0'].mean()
-        diva_y = diva_df[diva_df['item_id'].isin(y_items)].groupby(diva_group_cols)['p_cat0'].mean()
+        single_cat = is_single_category(experiment)
+        
+        if single_cat:
+            diva_group_cols = ['n_hid', 'lr', 'wr', 'beta', 'threshold']
+        else:
+            diva_group_cols = ['n_hid', 'lr', 'wr', 'beta']
+        
+        # Use p_cat1 (P(A)) for single-category, p_cat0 for two-category
+        prob_col = 'p_cat1' if single_cat else 'p_cat0'
+        
+        diva_x = diva_df[diva_df['item_id'].isin(x_items)].groupby(diva_group_cols)[prob_col].mean()
+        diva_y = diva_df[diva_df['item_id'].isin(y_items)].groupby(diva_group_cols)[prob_col].mean()
         diva_diff = (diva_x - diva_y).values
         
         # Process GCM results
         gcm_df = pd.DataFrame(gcm_results['predictions'])
-        gcm_group_cols = ['c', 'phi', 'w1']
-        gcm_x = gcm_df[gcm_df['item_id'].isin(x_items)].groupby(gcm_group_cols)['p_cat0'].mean()
-        gcm_y = gcm_df[gcm_df['item_id'].isin(y_items)].groupby(gcm_group_cols)['p_cat0'].mean()
+        
+        if single_cat:
+            gcm_group_cols = ['c', 'phi', 'w1', 'threshold']
+        else:
+            gcm_group_cols = ['c', 'phi', 'w1']
+        
+        # Use p_cat1 (P(A)) for single-category, p_cat0 for two-category
+        prob_col = 'p_cat1' if single_cat else 'p_cat0'
+        
+        gcm_x = gcm_df[gcm_df['item_id'].isin(x_items)].groupby(gcm_group_cols)[prob_col].mean()
+        gcm_y = gcm_df[gcm_df['item_id'].isin(y_items)].groupby(gcm_group_cols)[prob_col].mean()
         gcm_diff = (gcm_x - gcm_y).values
         
         # Create smooth density curves using KDE - Exp1 style
@@ -420,19 +447,54 @@ def visualize_apriori_combined(diva_results, gcm_results, experiment, output_dir
         x_max = max(0.8, data_max + 0.05)
         x_range = np.linspace(x_min, x_max, 300)
         
-        # GCM density (yellow fill, black edge)
+        # Plot all available models
+        models_to_plot = []
+        
+        # GCM (two-category) - yellow
         gcm_kde = stats.gaussian_kde(gcm_diff)
         gcm_density = gcm_kde(x_range)
-        ax.fill_between(x_range, 0, gcm_density, 
-                       facecolor='yellow', edgecolor='black', 
-                       linewidth=2, label='GCM', alpha=1.0)
+        models_to_plot.append(('GCM', gcm_density, 'yellow', 1.0))
         
-        # DIVA density (red fill, black edge)
+        # GCM single-category - orange (if available)
+        if gcm_singlecat_results is not None:
+            gcm_sc_df = pd.DataFrame(gcm_singlecat_results['predictions'])
+            if single_cat:
+                gcm_sc_group_cols = ['c', 'phi', 'w1', 'threshold']
+            else:
+                gcm_sc_group_cols = ['c', 'phi', 'w1']
+            prob_col = 'p_cat1' if single_cat else 'p_cat0'
+            gcm_sc_x = gcm_sc_df[gcm_sc_df['item_id'].isin(x_items)].groupby(gcm_sc_group_cols)[prob_col].mean()
+            gcm_sc_y = gcm_sc_df[gcm_sc_df['item_id'].isin(y_items)].groupby(gcm_sc_group_cols)[prob_col].mean()
+            gcm_sc_diff = (gcm_sc_x - gcm_sc_y).values
+            gcm_sc_kde = stats.gaussian_kde(gcm_sc_diff)
+            gcm_sc_density = gcm_sc_kde(x_range)
+            models_to_plot.append(('GCM-SC', gcm_sc_density, 'orange', 0.8))
+        
+        # DIVA (two-channel) - red
         diva_kde = stats.gaussian_kde(diva_diff)
         diva_density = diva_kde(x_range)
-        ax.fill_between(x_range, 0, diva_density,
-                       facecolor='red', edgecolor='black',
-                       linewidth=2, label='DIVA', alpha=0.7)
+        models_to_plot.append(('DIVA', diva_density, 'red', 0.7))
+        
+        # Autoencoder (single-channel) - darkred (if available)
+        if autoencoder_results is not None:
+            ae_df = pd.DataFrame(autoencoder_results['predictions'])
+            if single_cat:
+                ae_group_cols = ['n_hid', 'lr', 'wr', 'beta', 'threshold']
+            else:
+                ae_group_cols = ['n_hid', 'lr', 'wr', 'beta']
+            prob_col = 'p_cat1' if single_cat else 'p_cat0'
+            ae_x = ae_df[ae_df['item_id'].isin(x_items)].groupby(ae_group_cols)[prob_col].mean()
+            ae_y = ae_df[ae_df['item_id'].isin(y_items)].groupby(ae_group_cols)[prob_col].mean()
+            ae_diff = (ae_x - ae_y).values
+            ae_kde = stats.gaussian_kde(ae_diff)
+            ae_density = ae_kde(x_range)
+            models_to_plot.append(('Autoencoder', ae_density, 'darkred', 0.6))
+        
+        # Plot in reverse order so first model is on top
+        for label, density, color, alpha in reversed(models_to_plot):
+            ax.fill_between(x_range, 0, density,
+                           facecolor=color, edgecolor='black',
+                           linewidth=2, label=label, alpha=alpha)
         
         # Add vertical line for behavioral result (if available)
         import json
@@ -484,7 +546,7 @@ def visualize_apriori_combined(diva_results, gcm_results, experiment, output_dir
         output_path = Path(output_dir)
         output_path.mkdir(parents=True, exist_ok=True)
         
-        # Save with condition-specific filename
+        # Save with condition-specific filename and model list
         if experiment == 'exp3_cond1':
             suffix = '_cond1'
         elif experiment == 'exp3_cond2':
@@ -492,8 +554,10 @@ def visualize_apriori_combined(diva_results, gcm_results, experiment, output_dir
         else:
             suffix = ''
         
-        fig.savefig(output_path / f'apriori_combined_xvsy{suffix}.pdf', bbox_inches='tight')
-        fig.savefig(output_path / f'apriori_combined_xvsy{suffix}.png', dpi=300, bbox_inches='tight')
+        models_str = '_'.join(available_models)
+        
+        fig.savefig(output_path / f'apriori_combined_xvsy{suffix}_{models_str}.pdf', bbox_inches='tight')
+        fig.savefig(output_path / f'apriori_combined_xvsy{suffix}_{models_str}.png', dpi=300, bbox_inches='tight')
         plt.close()
         
         # Return summary stats for text file
@@ -517,6 +581,30 @@ def visualize_apriori_combined(diva_results, gcm_results, experiment, output_dir
                 'n_total': len(gcm_diff)
             }
         }
+        
+        # Add autoencoder stats if available
+        if autoencoder_results is not None:
+            summary['autoencoder'] = {
+                'mean_diff': float(ae_diff.mean()),
+                'sd_diff': float(ae_diff.std()),
+                'median_diff': float(np.median(ae_diff)),
+                'min_diff': float(ae_diff.min()),
+                'max_diff': float(ae_diff.max()),
+                'n_positive': int((ae_diff > 0).sum()),
+                'n_total': len(ae_diff)
+            }
+        
+        # Add GCM single-category stats if available
+        if gcm_singlecat_results is not None:
+            summary['gcm_singlecat'] = {
+                'mean_diff': float(gcm_sc_diff.mean()),
+                'sd_diff': float(gcm_sc_diff.std()),
+                'median_diff': float(np.median(gcm_sc_diff)),
+                'min_diff': float(gcm_sc_diff.min()),
+                'max_diff': float(gcm_sc_diff.max()),
+                'n_positive': int((gcm_sc_diff > 0).sum()),
+                'n_total': len(gcm_sc_diff)
+            }
         
     else:  # exp2
         # For exp2: create side-by-side plots for T3 and T4
@@ -706,7 +794,7 @@ def main():
                        choices=['exp2', 'exp3', 'exp3_cond1', 'exp3_cond2'],
                        help='Which experiment to simulate')
     parser.add_argument('--model', type=str, required=False,
-                       choices=['diva', 'gcm', 'both'],
+                       choices=['diva', 'gcm', 'autoencoder', 'gcm_singlecat', 'both', 'all'],
                        default='both',
                        help='Which model to simulate (default: both)')
     parser.add_argument('--n_samples', type=int, default=500,
@@ -720,6 +808,14 @@ def main():
     
     args = parser.parse_args()
     
+    # Handle 'both' and 'all' options
+    if args.model == 'both':
+        models_to_run = ['diva', 'gcm']
+    elif args.model == 'all':
+        models_to_run = ['diva', 'autoencoder', 'gcm', 'gcm_singlecat']
+    else:
+        models_to_run = [args.model]
+    
     # Set output directory with apriori subdirectory
     if args.output_dir is None:
         if args.experiment.startswith('exp3'):
@@ -730,32 +826,83 @@ def main():
     
     # Run simulations
     print(f"\nRunning a priori simulations for {args.experiment}...")
+    print(f"Models to run: {', '.join(models_to_run)}\n")
     
-    diva_results = None
-    gcm_results = None
+    results = {}
+    single_cat = is_single_category(args.experiment)
     
-    if args.model in ['diva', 'both']:
-        print(f"\nRunning DIVA simulation...")
-        diva_results = run_apriori_diva(args.experiment, args.n_samples, 
-                                       args.n_reps, args.seed)
-        save_results(diva_results, args.experiment, args.output_dir,
+    # Run DIVA
+    if 'diva' in models_to_run:
+        print(f"\n{'='*80}")
+        print(f"Running DIVA simulation...")
+        print(f"{'='*80}")
+        results['diva'] = run_apriori_diva(args.experiment, args.n_samples, 
+                                          args.n_reps, args.seed)
+        save_results(results['diva'], args.experiment, args.output_dir,
                     'apriori_diva')
     
-    if args.model in ['gcm', 'both']:
-        print(f"\nRunning GCM simulation...")
-        gcm_results = run_apriori_gcm(args.experiment, args.seed)
-        save_results(gcm_results, args.experiment, args.output_dir,
+    # Run Autoencoder (only for single-category experiments)
+    if 'autoencoder' in models_to_run:
+        print(f"\n{'='*80}")
+        print(f"Running Autoencoder simulation (single-channel DIVA)...")
+        print(f"{'='*80}")
+        if single_cat:
+            # Note: run_apriori_diva automatically uses single-channel for exp3_cond1
+            results['autoencoder'] = run_apriori_diva(args.experiment, args.n_samples,
+                                                      args.n_reps, args.seed)
+            save_results(results['autoencoder'], args.experiment, args.output_dir,
+                        'apriori_autoencoder')
+        else:
+            print("Autoencoder only available for single-category experiments (exp3_cond1)")
+    
+    # Run GCM
+    if 'gcm' in models_to_run:
+        print(f"\n{'='*80}")
+        print(f"Running GCM simulation...")
+        print(f"{'='*80}")
+        results['gcm'] = run_apriori_gcm(args.experiment, args.seed)
+        save_results(results['gcm'], args.experiment, args.output_dir,
                     'apriori_gcm')
     
-    # Create combined visualization and summary if both models were run
-    if args.model == 'both':
-        print(f"\nCreating combined visualization...")
-        summary_stats = visualize_apriori_combined(diva_results, gcm_results,
-                                                   args.experiment, args.output_dir)
-        save_apriori_summary(diva_results, gcm_results, summary_stats,
-                           args.experiment, args.output_dir)
+    # Run GCM single-category (only for single-category experiments)
+    if 'gcm_singlecat' in models_to_run:
+        print(f"\n{'='*80}")
+        print(f"Running GCM simulation (single-category)...")
+        print(f"{'='*80}")
+        if single_cat:
+            # Note: run_apriori_gcm automatically uses single-channel for exp3_cond1
+            results['gcm_singlecat'] = run_apriori_gcm(args.experiment, args.seed)
+            save_results(results['gcm_singlecat'], args.experiment, args.output_dir,
+                        'apriori_gcm_singlecat')
+        else:
+            print("Single-category GCM only available for single-category experiments (exp3_cond1)")
     
-    print("\nA priori simulation complete!")
+    # Create combined visualization if we have at least DIVA and GCM results
+    if 'diva' in results and 'gcm' in results:
+        print(f"\n{'='*80}")
+        print(f"Creating combined visualization...")
+        print(f"{'='*80}")
+        
+        # Pass all available model results
+        autoencoder_res = results.get('autoencoder', None)
+        gcm_singlecat_res = results.get('gcm_singlecat', None)
+        
+        summary_stats = visualize_apriori_combined(
+            results['diva'], results['gcm'],
+            args.experiment, args.output_dir,
+            autoencoder_results=autoencoder_res,
+            gcm_singlecat_results=gcm_singlecat_res
+        )
+        save_apriori_summary(results['diva'], results['gcm'], summary_stats,
+                           args.experiment, args.output_dir)
+    elif len(results) == 1:
+        print(f"\nOnly one model run - skipping comparison visualization")
+    else:
+        print(f"\nNo models were run!")
+    
+    print("\n" + "="*80)
+    print("A priori simulation complete!")
+    print("="*80)
 
 
 if __name__ == '__main__':

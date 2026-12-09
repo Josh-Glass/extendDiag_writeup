@@ -53,12 +53,14 @@ DIVA_SINGLECAT_BOUNDS = {
 
 GCM_BOUNDS = {
     'c': (0.5, 10),
+    'r': (1, 2),          # City-block (1) or Euclidean (2)
     'phi': (0.5, 10),
     'w1': (0.1, 0.9)      # w2 = 1 - w1
 }
 
 GCM_SINGLECAT_BOUNDS = {
     'c': (0.5, 10),
+    'r': (1, 2),          # City-block (1) or Euclidean (2)
     'phi': (0.5, 10),
     'w1': (0.1, 0.9),
     'threshold': (0.5, 20.0)  # Activation threshold
@@ -168,7 +170,7 @@ def objective_gcm(params_array, experiment, human_data, stim_data, fit_on='all')
     """Objective function for GCM optimization.
     
     Args:
-        params_array: [c, phi, w1] or [c, phi, w1, threshold]
+        params_array: [c, r, phi, w1] or [c, r, phi, w1, threshold]
         experiment: experiment name
         human_data: dict from load_human_data()
         stim_data: dict from prepare_stimuli_for_models()
@@ -180,15 +182,15 @@ def objective_gcm(params_array, experiment, human_data, stim_data, fit_on='all')
     single_cat = is_single_category(experiment)
     
     if single_cat:
-        c, phi, w1, threshold = params_array
+        c, r, phi, w1, threshold = params_array
         w2 = 1 - w1
         
         gcm_params = gcm_singlecat.build_params(stim_data['train_stimuli'].shape[1],
                                                 w1, w2)
         probs = gcm_singlecat.response(gcm_params, stim_data['test_stimuli'],
-                                       stim_data['train_stimuli'], c, 1, phi, threshold)
+                                       stim_data['train_stimuli'], c, r, phi, threshold)
     else:
-        c, phi, w1 = params_array
+        c, r, phi, w1 = params_array
         w2 = 1 - w1
         
         n_cat = 2
@@ -197,7 +199,7 @@ def objective_gcm(params_array, experiment, human_data, stim_data, fit_on='all')
         gcm_params['attention_weights'] = np.array([[w1, w2]])
         
         probs = gcm.response(gcm_params, stim_data['test_stimuli'],
-                            stim_data['train_stimuli'], c, 1, phi)
+                            stim_data['train_stimuli'], c, r, phi)
     
     # Build model predictions dict
     model_probs = {item_id: probs[i] for i, item_id in enumerate(stim_data['test_ids'])}
@@ -505,40 +507,42 @@ def fit_gcm(experiment, method='nelder-mead', seed=42, fit_on='all'):
         # Grid search
         print("Running grid search...")
         grid_c = [0.5, 1, 2, 4, 6, 8, 10]
+        grid_r = [1, 2]  # City-block and Euclidean
         grid_phi = [0.5, 1, 2, 4, 6, 8, 10]
         grid_w1 = np.linspace(0.1, 0.9, 9)
         
         if single_cat:
             grid_threshold = [0.5, 1.0, 2.0, 5.0, 10.0, 20.0]
-            total = len(grid_c) * len(grid_phi) * len(grid_w1) * len(grid_threshold)
+            total = len(grid_c) * len(grid_r) * len(grid_phi) * len(grid_w1) * len(grid_threshold)
         else:
-            total = len(grid_c) * len(grid_phi) * len(grid_w1)
+            total = len(grid_c) * len(grid_r) * len(grid_phi) * len(grid_w1)
         
         best_mse = np.inf
         best_params = None
         pbar = tqdm(total=total, desc="Grid search")
         
         for c in grid_c:
-            for phi in grid_phi:
-                for w1 in grid_w1:
-                    if single_cat:
-                        for threshold in grid_threshold:
-                            params_array = [c, phi, w1, threshold]
+            for r in grid_r:
+                for phi in grid_phi:
+                    for w1 in grid_w1:
+                        if single_cat:
+                            for threshold in grid_threshold:
+                                params_array = [c, r, phi, w1, threshold]
+                                mse = objective_gcm(params_array, experiment, human_data, 
+                                                  stim_data, fit_on)
+                                if mse < best_mse:
+                                    best_mse = mse
+                                    best_params = {'c': c, 'r': r, 'phi': phi, 'w1': w1, 
+                                                 'w2': 1-w1, 'threshold': threshold}
+                                pbar.update(1)
+                        else:
+                            params_array = [c, r, phi, w1]
                             mse = objective_gcm(params_array, experiment, human_data, 
                                               stim_data, fit_on)
                             if mse < best_mse:
                                 best_mse = mse
-                                best_params = {'c': c, 'phi': phi, 'w1': w1, 
-                                             'w2': 1-w1, 'threshold': threshold}
+                                best_params = {'c': c, 'r': r, 'phi': phi, 'w1': w1, 'w2': 1-w1}
                             pbar.update(1)
-                    else:
-                        params_array = [c, phi, w1]
-                        mse = objective_gcm(params_array, experiment, human_data, 
-                                          stim_data, fit_on)
-                        if mse < best_mse:
-                            best_mse = mse
-                            best_params = {'c': c, 'phi': phi, 'w1': w1, 'w2': 1-w1}
-                        pbar.update(1)
         
         pbar.close()
         
@@ -552,15 +556,17 @@ def fit_gcm(experiment, method='nelder-mead', seed=42, fit_on='all'):
         print("Running CMA-ES optimization...")
         
         if single_cat:
-            x0 = [5.25, 5.25, 0.5, 5.0]  # [c, phi, w1, threshold]
-            bounds = [[bounds_dict['c'][0], bounds_dict['phi'][0], 
+            x0 = [5.25, 1.5, 5.25, 0.5, 5.0]  # [c, r, phi, w1, threshold]
+            bounds = [[bounds_dict['c'][0], bounds_dict['r'][0], bounds_dict['phi'][0], 
                       bounds_dict['w1'][0], bounds_dict['threshold'][0]],
-                     [bounds_dict['c'][1], bounds_dict['phi'][1], 
+                     [bounds_dict['c'][1], bounds_dict['r'][1], bounds_dict['phi'][1], 
                       bounds_dict['w1'][1], bounds_dict['threshold'][1]]]
         else:
-            x0 = [5.25, 5.25, 0.5]  # [c, phi, w1]
-            bounds = [[bounds_dict['c'][0], bounds_dict['phi'][0], bounds_dict['w1'][0]],
-                     [bounds_dict['c'][1], bounds_dict['phi'][1], bounds_dict['w1'][1]]]
+            x0 = [5.25, 1.5, 5.25, 0.5]  # [c, r, phi, w1]
+            bounds = [[bounds_dict['c'][0], bounds_dict['r'][0], bounds_dict['phi'][0], 
+                      bounds_dict['w1'][0]],
+                     [bounds_dict['c'][1], bounds_dict['r'][1], bounds_dict['phi'][1], 
+                      bounds_dict['w1'][1]]]
         
         es = cma.CMAEvolutionStrategy(x0, 1.0, {'bounds': bounds, 'seed': seed,
                                                  'verbose': -1})
@@ -586,31 +592,35 @@ def fit_gcm(experiment, method='nelder-mead', seed=42, fit_on='all'):
         if single_cat:
             best_params = {
                 'c': float(best_params_array[0]),
-                'phi': float(best_params_array[1]),
-                'w1': float(best_params_array[2]),
-                'w2': float(1 - best_params_array[2]),
-                'threshold': float(best_params_array[3])
+                'r': float(best_params_array[1]),
+                'phi': float(best_params_array[2]),
+                'w1': float(best_params_array[3]),
+                'w2': float(1 - best_params_array[3]),
+                'threshold': float(best_params_array[4])
             }
         else:
             best_params = {
                 'c': float(best_params_array[0]),
-                'phi': float(best_params_array[1]),
-                'w1': float(best_params_array[2]),
-                'w2': float(1 - best_params_array[2])
+                'r': float(best_params_array[1]),
+                'phi': float(best_params_array[2]),
+                'w1': float(best_params_array[3]),
+                'w2': float(1 - best_params_array[3])
             }
         
     else:  # nelder-mead (default for GCM)
         print("Running Nelder-Mead optimization...")
         
         if single_cat:
-            x0 = [5.25, 5.25, 0.5, 5.0]
+            x0 = [5.25, 1.5, 5.25, 0.5, 5.0]
             bounds = [(bounds_dict['c'][0], bounds_dict['c'][1]),
+                     (bounds_dict['r'][0], bounds_dict['r'][1]),
                      (bounds_dict['phi'][0], bounds_dict['phi'][1]),
                      (bounds_dict['w1'][0], bounds_dict['w1'][1]),
                      (bounds_dict['threshold'][0], bounds_dict['threshold'][1])]
         else:
-            x0 = [5.25, 5.25, 0.5]
+            x0 = [5.25, 1.5, 5.25, 0.5]
             bounds = [(bounds_dict['c'][0], bounds_dict['c'][1]),
+                     (bounds_dict['r'][0], bounds_dict['r'][1]),
                      (bounds_dict['phi'][0], bounds_dict['phi'][1]),
                      (bounds_dict['w1'][0], bounds_dict['w1'][1])]
         
@@ -633,17 +643,19 @@ def fit_gcm(experiment, method='nelder-mead', seed=42, fit_on='all'):
         if single_cat:
             best_params = {
                 'c': float(result.x[0]),
-                'phi': float(result.x[1]),
-                'w1': float(result.x[2]),
-                'w2': float(1 - result.x[2]),
-                'threshold': float(result.x[3])
+                'r': float(result.x[1]),
+                'phi': float(result.x[2]),
+                'w1': float(result.x[3]),
+                'w2': float(1 - result.x[3]),
+                'threshold': float(result.x[4])
             }
         else:
             best_params = {
                 'c': float(result.x[0]),
-                'phi': float(result.x[1]),
-                'w1': float(result.x[2]),
-                'w2': float(1 - result.x[2])
+                'r': float(result.x[1]),
+                'phi': float(result.x[2]),
+                'w1': float(result.x[3]),
+                'w2': float(1 - result.x[3])
             }
         best_mse = result.fun
     
@@ -656,7 +668,7 @@ def fit_gcm(experiment, method='nelder-mead', seed=42, fit_on='all'):
                                                 best_params['w1'], best_params['w2'])
         probs = gcm_singlecat.response(gcm_params, stim_data['test_stimuli'],
                                        stim_data['train_stimuli'],
-                                       best_params['c'], 1, best_params['phi'],
+                                       best_params['c'], best_params['r'], best_params['phi'],
                                        best_params['threshold'])
     else:
         n_cat = 2
@@ -666,7 +678,7 @@ def fit_gcm(experiment, method='nelder-mead', seed=42, fit_on='all'):
         
         probs = gcm.response(gcm_params, stim_data['test_stimuli'],
                             stim_data['train_stimuli'],
-                            best_params['c'], 1, best_params['phi'])
+                            best_params['c'], best_params['r'], best_params['phi'])
     
     predictions = {item_id: probs[i].tolist() 
                   for i, item_id in enumerate(stim_data['test_ids'])}

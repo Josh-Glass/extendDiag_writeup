@@ -3,7 +3,7 @@ A PRIORI MODEL SIMULATIONS SUMMARY
 ================================================================================
 
 Experiment: EXP3_COND1
-Date: 2026-12-09 12:00:05
+Date: 2026-12-09 13:49:39
 
 --------------------------------------------------------------------------------
 METHODS
@@ -11,8 +11,8 @@ METHODS
 
 DIVA:
   Parameter sampling: Random sampling from parameter space
-  Number of parameter sets: 1000
-  Replications per set: 20
+  Number of parameter sets: 500
+  Replications per set: 10
   Random seed: 42
   Parameter space:
     n_hid: [2, 3, 4, 5, 6, 8]
@@ -20,7 +20,7 @@ DIVA:
     wr: [0.5, 1.0, 1.5, 2.0]
     beta: [0, 1, 2, 3, 5]
   Training: 32 epochs, random order per epoch
-  Total simulations: 1000 sets × 20 reps = 20000
+  Total simulations: 500 sets × 10 reps = 5000
 
 GCM:
   Parameter sampling: Full grid search
@@ -40,18 +40,18 @@ RESULTS
 Critical comparison: P(Alpha|X items) - P(Alpha|Y items)
 
 DIVA predictions:
-  Mean difference: -0.2736
-  SD: 0.2286
-  Median: -0.2333
-  Range: [-0.9250, 0.0000]
-  Proportion showing X > Y: 0/533 (0.0%)
+  Mean difference: 0.2604
+  SD: 0.2631
+  Median: 0.1833
+  Range: [-0.0167, 1.0000]
+  Proportion showing X > Y: 369/481 (76.7%)
 
 GCM predictions:
-  Mean difference: 0.0059
-  SD: 0.0902
+  Mean difference: -0.0059
+  SD: 0.1551
   Median: 0.0000
-  Range: [-0.2778, 0.3056]
-  Proportion showing X > Y: 132/441 (29.9%)
+  Range: [-0.6667, 0.6667]
+  Proportion showing X > Y: 188/2646 (7.1%)
 
 Interpretation:
   DIVA predicts coherence-based generalization (X > Y) when the model
