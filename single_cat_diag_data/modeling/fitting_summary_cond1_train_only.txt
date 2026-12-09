@@ -3,33 +3,40 @@ MODEL FITTING SUMMARY
 ================================================================================
 
 Experiment: EXP3_COND1
-Date: 2026-12-02 13:16:47
+Fit on: train_only
+Date: 2026-12-03 15:54:50
 
 --------------------------------------------------------------------------------
 DIVA RESULTS
 --------------------------------------------------------------------------------
 Optimization method: cmaes
-Best parameters: n_hid=5, lr=0.0500, wr=0.5834, beta=1.7934
-MSE (overall): 0.012260
-MSE (critical items): 0.026587
+Best parameters: n_hid=4, lr=0.0955, wr=0.5163, beta=0.0000
+MSE (fit objective): 0.006358
+MSE (all items): 0.055789
+MSE (training items): 0.006235
+MSE (transfer items): 0.084695
+MSE (critical items): 0.084695
 
 --------------------------------------------------------------------------------
 GCM RESULTS
 --------------------------------------------------------------------------------
 Optimization method: nelder-mead
-Best parameters: c=10.0000, gamma=0.5000, w1=0.1000, w2=0.9000
-MSE (overall): 0.019240
-MSE (critical items): 0.019627
+Best parameters: c=9.2111, phi=0.7893, w1=0.5447, w2=0.4553
+MSE (fit objective): 0.006174
+MSE (all items): 0.020422
+MSE (training items): 0.006174
+MSE (transfer items): 0.028734
+MSE (critical items): 0.028734
 
 --------------------------------------------------------------------------------
 MODEL COMPARISON
 --------------------------------------------------------------------------------
-Better fit (overall MSE): DIVA
-MSE difference: 0.006980
+Better fit (all items MSE): GCM
+MSE difference: 0.035366
 
 Interpretation:
-  DIVA provides a better fit to human data, suggesting that
-  participants extracted and utilized the correlational structure
-  in the category (coherence-based learning).
+  GCM provides a better fit to human data, suggesting that
+  participants relied primarily on similarity to specific exemplars
+  rather than abstracting correlational structure.
 
 ================================================================================

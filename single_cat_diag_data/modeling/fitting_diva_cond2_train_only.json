@@ -1,7 +1,7 @@
 {
   "metadata": {
     "experiment": "exp3_cond2",
-    "timestamp": "2026-12-02T16:17:10.024775",
+    "timestamp": "2026-12-03T16:04:59.584309",
     "filename": "fitting_diva_cond2_train_only"
   },
   "results": {
@@ -15,6 +15,8 @@
       "beta": 5.0331567075165475e-12
     },
     "mse": 0.04325196823909545,
+    "mse_train": 0.04640358041286301,
+    "mse_all": 0.027593261623080487,
     "predictions": {
       "A1": [
         0.7906217066168311,

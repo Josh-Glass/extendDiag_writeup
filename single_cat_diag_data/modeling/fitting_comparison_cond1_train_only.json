@@ -1,14 +1,15 @@
 {
   "metadata": {
     "experiment": "exp3_cond1",
-    "timestamp": "2026-12-02T16:07:01.784590",
+    "timestamp": "2026-12-03T15:54:50.467965",
     "filename": "fitting_comparison_cond1_train_only"
   },
   "results": {
     "diva": {
-      "mse_overall": 0.006358068282951092,
-      "mse_critical": 0.08469511115618755,
+      "mse_fit": 0.006358068282951092,
+      "mse_all": 0.05578857395623582,
       "mse_train": 0.006234510184889976,
+      "mse_critical": 0.08469511115618755,
       "mse_transfer": 0.08469511115618755,
       "best_params": {
         "n_hid": 4,
@@ -20,9 +21,10 @@
       "fit_on": "train_only"
     },
     "gcm": {
-      "mse_overall": 0.006174065539455521,
-      "mse_critical": 0.028733972593214002,
+      "mse_fit": 0.006174065539455521,
+      "mse_all": 0.020422427889197715,
       "mse_train": 0.006174065539455521,
+      "mse_critical": 0.028733972593214002,
       "mse_transfer": 0.028733972593214002,
       "best_params": {
         "c": 9.211112484990156,
@@ -34,6 +36,6 @@
       "fit_on": "train_only"
     },
     "winner": "GCM",
-    "mse_difference": 0.00018400274349557062
+    "mse_difference": 0.035366146067038105
   }
 }

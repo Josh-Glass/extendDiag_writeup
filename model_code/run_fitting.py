@@ -305,12 +305,23 @@ def fit_diva(experiment, method='cmaes', n_reps=50, seed=42, fit_on='all'):
     predictions = {item_id: avg_probs[i].tolist() 
                   for i, item_id in enumerate(stim_data['test_ids'])}
     
+    # Compute MSE on training items (what we fit to)
+    train_item_ids = [id for id in stim_data['test_ids'] 
+                     if id.startswith('A') or id.startswith('NotA') or 
+                        id.startswith('Alpha') or id.startswith('Beta')]
+    train_mse = calculate_mse(predictions, human_data, items=train_item_ids)['mse']
+    
+    # Compute MSE on all items (full evaluation)
+    all_mse = calculate_mse(predictions, human_data)['mse']
+    
     return {
         'model': 'diva',
         'experiment': experiment,
         'method': method,
         'best_params': best_params,
-        'mse': float(best_mse),
+        'mse': float(best_mse),  # MSE on items we fit to
+        'mse_train': float(train_mse),  # MSE on training items
+        'mse_all': float(all_mse),  # MSE on all items
         'predictions': predictions,
         'n_reps': n_reps,
         'seed': seed,
@@ -437,12 +448,23 @@ def fit_gcm(experiment, method='nelder-mead', seed=42, fit_on='all'):
     predictions = {item_id: probs[i].tolist() 
                   for i, item_id in enumerate(stim_data['test_ids'])}
     
+    # Compute MSE on training items (what we fit to)
+    train_item_ids = [id for id in stim_data['test_ids'] 
+                     if id.startswith('A') or id.startswith('NotA') or 
+                        id.startswith('Alpha') or id.startswith('Beta')]
+    train_mse = calculate_mse(predictions, human_data, items=train_item_ids)['mse']
+    
+    # Compute MSE on all items (full evaluation)
+    all_mse = calculate_mse(predictions, human_data)['mse']
+    
     return {
         'model': 'gcm',
         'experiment': experiment,
         'method': method,
         'best_params': best_params,
-        'mse': float(best_mse),
+        'mse': float(best_mse),  # MSE on items we fit to
+        'mse_train': float(train_mse),  # MSE on training items
+        'mse_all': float(all_mse),  # MSE on all items
         'predictions': predictions,
         'seed': seed,
         'fit_on': fit_on
@@ -466,6 +488,13 @@ def compare_models(diva_results, gcm_results, experiment, output_dir):
         dict with comparison statistics
     """
     print(f"\nComparing models for {experiment}...")
+    
+    # Extract fit_on mode from results (should be same for both models)
+    fit_on = diva_results.get('fit_on', 'all')
+    
+    # Create condition suffix for filenames
+    cond_suffix = experiment.split('_')[-1] if 'cond' in experiment else ''
+    base_suffix = f"_{cond_suffix}_{fit_on}" if cond_suffix else f"_{fit_on}"
     
     # Load human data
     config = load_experiment_config(experiment)
@@ -540,8 +569,8 @@ def compare_models(diva_results, gcm_results, experiment, output_dir):
     axes[1].set_aspect('equal')
     
     plt.tight_layout()
-    fig.savefig(output_path / 'fitting_scatter.pdf', bbox_inches='tight')
-    fig.savefig(output_path / 'fitting_scatter.png', dpi=300, bbox_inches='tight')
+    fig.savefig(output_path / f'fitting_scatter{base_suffix}.pdf', bbox_inches='tight')
+    fig.savefig(output_path / f'fitting_scatter{base_suffix}.png', dpi=300, bbox_inches='tight')
     plt.close()
     
     # 2. Bar chart by item type
@@ -577,32 +606,21 @@ def compare_models(diva_results, gcm_results, experiment, output_dir):
     ax.set_ylim(0, 1)
     
     plt.tight_layout()
-    fig.savefig(output_path / 'fitting_bars.pdf', bbox_inches='tight')
-    fig.savefig(output_path / 'fitting_bars.png', dpi=300, bbox_inches='tight')
+    fig.savefig(output_path / f'fitting_bars{base_suffix}.pdf', bbox_inches='tight')
+    fig.savefig(output_path / f'fitting_bars{base_suffix}.png', dpi=300, bbox_inches='tight')
     plt.close()
     
     # 3. Save detailed CSV
     df['diva_error'] = (df['diva'] - df['human']) ** 2
     df['gcm_error'] = (df['gcm'] - df['human']) ** 2
-    df.to_csv(output_path / 'fitting_predictions.csv', index=False)
+    df.to_csv(output_path / f'fitting_predictions{base_suffix}.csv', index=False)
     
     # 4. Calculate statistics
-    diva_mse_overall = diva_results['mse']
-    gcm_mse_overall = gcm_results['mse']
-    
     # MSE for critical items only
     critical_items = config['critical_items']
     critical_df = df[df['item'].isin(critical_items)]
     diva_mse_critical = critical_df['diva_error'].mean()
     gcm_mse_critical = critical_df['gcm_error'].mean()
-    
-    # MSE for training items only
-    train_item_ids = [id for id in df['item'] 
-                     if id.startswith('A') or id.startswith('NotA') or 
-                        id.startswith('Alpha') or id.startswith('Beta')]
-    train_df = df[df['item'].isin(train_item_ids)]
-    diva_mse_train = train_df['diva_error'].mean()
-    gcm_mse_train = train_df['gcm_error'].mean()
     
     # MSE for transfer items only (X, Y, or T items)
     transfer_item_ids = [id for id in df['item'] 
@@ -613,44 +631,47 @@ def compare_models(diva_results, gcm_results, experiment, output_dir):
     
     comparison = {
         'diva': {
-            'mse_overall': float(diva_mse_overall),
+            'mse_fit': float(diva_results['mse']),  # What we optimized
+            'mse_all': float(diva_results['mse_all']),  # Full evaluation
+            'mse_train': float(diva_results['mse_train']),  # Training items
             'mse_critical': float(diva_mse_critical),
-            'mse_train': float(diva_mse_train),
             'mse_transfer': float(diva_mse_transfer),
             'best_params': diva_results['best_params'],
             'method': diva_results['method'],
             'fit_on': diva_results.get('fit_on', 'all')
         },
         'gcm': {
-            'mse_overall': float(gcm_mse_overall),
+            'mse_fit': float(gcm_results['mse']),  # What we optimized
+            'mse_all': float(gcm_results['mse_all']),  # Full evaluation
+            'mse_train': float(gcm_results['mse_train']),  # Training items
             'mse_critical': float(gcm_mse_critical),
-            'mse_train': float(gcm_mse_train),
             'mse_transfer': float(gcm_mse_transfer),
             'best_params': gcm_results['best_params'],
             'method': gcm_results['method'],
             'fit_on': gcm_results.get('fit_on', 'all')
         },
-        'winner': 'DIVA' if diva_mse_overall < gcm_mse_overall else 'GCM',
-        'mse_difference': float(abs(diva_mse_overall - gcm_mse_overall))
+        'winner': 'DIVA' if diva_results['mse_all'] < gcm_results['mse_all'] else 'GCM',
+        'mse_difference': float(abs(diva_results['mse_all'] - gcm_results['mse_all']))
     }
     
     # 5. Save text summary
-    with open(output_path / 'fitting_summary.txt', 'w') as f:
+    with open(output_path / f'fitting_summary{base_suffix}.txt', 'w') as f:
         f.write("=" * 80 + "\n")
         f.write("MODEL FITTING SUMMARY\n")
         f.write("=" * 80 + "\n\n")
         
         f.write(f"Experiment: {experiment.upper()}\n")
+        f.write(f"Fit on: {fit_on}\n")
         f.write(f"Date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n")
         
         f.write("-" * 80 + "\n")
         f.write("DIVA RESULTS\n")
         f.write("-" * 80 + "\n")
         f.write(f"Optimization method: {diva_results['method']}\n")
-        f.write(f"Fit on: {diva_results.get('fit_on', 'all')}\n")
         f.write(f"Best parameters: {format_parameter_string(diva_results['best_params'])}\n")
-        f.write(f"MSE (overall): {diva_mse_overall:.6f}\n")
-        f.write(f"MSE (training items): {diva_mse_train:.6f}\n")
+        f.write(f"MSE (fit objective): {diva_results['mse']:.6f}\n")
+        f.write(f"MSE (all items): {diva_results['mse_all']:.6f}\n")
+        f.write(f"MSE (training items): {diva_results['mse_train']:.6f}\n")
         f.write(f"MSE (transfer items): {diva_mse_transfer:.6f}\n")
         f.write(f"MSE (critical items): {diva_mse_critical:.6f}\n\n")
         
@@ -658,17 +679,17 @@ def compare_models(diva_results, gcm_results, experiment, output_dir):
         f.write("GCM RESULTS\n")
         f.write("-" * 80 + "\n")
         f.write(f"Optimization method: {gcm_results['method']}\n")
-        f.write(f"Fit on: {gcm_results.get('fit_on', 'all')}\n")
         f.write(f"Best parameters: {format_parameter_string(gcm_results['best_params'])}\n")
-        f.write(f"MSE (overall): {gcm_mse_overall:.6f}\n")
-        f.write(f"MSE (training items): {gcm_mse_train:.6f}\n")
+        f.write(f"MSE (fit objective): {gcm_results['mse']:.6f}\n")
+        f.write(f"MSE (all items): {gcm_results['mse_all']:.6f}\n")
+        f.write(f"MSE (training items): {gcm_results['mse_train']:.6f}\n")
         f.write(f"MSE (transfer items): {gcm_mse_transfer:.6f}\n")
         f.write(f"MSE (critical items): {gcm_mse_critical:.6f}\n\n")
         
         f.write("-" * 80 + "\n")
         f.write("MODEL COMPARISON\n")
         f.write("-" * 80 + "\n")
-        f.write(f"Better fit (overall MSE): {comparison['winner']}\n")
+        f.write(f"Better fit (all items MSE): {comparison['winner']}\n")
         f.write(f"MSE difference: {comparison['mse_difference']:.6f}\n\n")
         
         f.write("Interpretation:\n")
