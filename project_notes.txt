@@ -5,7 +5,7 @@ TODO:
 -- check difference score analyis with bayesian method since the ttest was marginal 0.055
 -- check both one tailed (currently doing) and two-tailed (in case people object to the the one tailed)
 -- check difference score vs distance from A category (or just A7), this would be a nice plot, but also maybe could be a predictor in a regression analysis (could it be part of a bayesian regression or something?)
-
+-- in the generative cond the single cat gcm has cyclic ripples on the peripheries og the density curve, why is that?
 --here is a sample of the trainng data structure to check against the code:
 trial,block,stimId,category,response,accuracy,rt,subject_id,condition
 0,0,A4,a,NotA,False,3056,2173,2

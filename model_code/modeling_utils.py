@@ -40,6 +40,7 @@ def load_experiment_config(experiment):
         return {
             'train_data_path': 'single_cat_diag_data/condition_1_trainPhase.csv',
             'test_data_path': 'single_cat_diag_data/condition_1_testPhase.csv',
+            'use_response_scaling': False,  # Disable phi and beta for a priori
             'stimuli_coords': {
                 # Training items (A only - generative condition)
                 'A': np.array([
@@ -71,6 +72,7 @@ def load_experiment_config(experiment):
         return {
             'train_data_path': 'single_cat_diag_data/condition_2_trainPhase.csv',
             'test_data_path': 'single_cat_diag_data/condition_2_testPhase.csv',
+            'use_response_scaling': False,  # Disable phi and beta for a priori
             'stimuli_coords': {
                 # Training items (A: diagonal correlation, NotA: scattered)
                 'A': np.array([
@@ -110,6 +112,7 @@ def load_experiment_config(experiment):
         return {
             'train_data_path': 'globloc_data/trainPhase.csv',
             'test_data_path': 'globloc_data/testPhase.csv',
+            'use_response_scaling': False,  # Disable phi and beta for a priori
             'stimuli_coords': {
                 # Training items (Alpha: diagonal, Beta: scattered)
                 'Alpha': np.array([

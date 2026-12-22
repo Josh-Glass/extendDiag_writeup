@@ -80,7 +80,7 @@ def is_single_category(experiment):
 # OBJECTIVE FUNCTIONS (for optimization)
 # ============================================================================
 
-def objective_diva(params_array, experiment, human_data, stim_data, n_reps=50, seed=42, fit_on='all'):
+def objective_diva(params_array, experiment, human_data, stim_data, n_reps=50, seed=42, fit_on='all', use_response_scaling=True):
     """Objective function for DIVA optimization.
     
     Args:
@@ -91,6 +91,7 @@ def objective_diva(params_array, experiment, human_data, stim_data, n_reps=50, s
         n_reps: number of training replications (DIVA is stochastic)
         seed: random seed base
         fit_on: 'all' or 'train_only' - which items to compute MSE on
+        use_response_scaling: if False, disable beta (focusing)
     
     Returns:
         MSE between model and human probabilities (lower is better)
@@ -130,7 +131,7 @@ def objective_diva(params_array, experiment, human_data, stim_data, n_reps=50, s
             
             x_test = diva_singlecat.encode(stim_data['test_stimuli'], 
                                           cfg.get('coding', 'pm1'))
-            probs = np.array([diva_singlecat.response(params, x, cfg) for x in x_test])
+            probs = np.array([diva_singlecat.response(params, x, cfg, use_response_scaling) for x in x_test])
         else:
             # Train two-category DIVA
             iw, ow = diva.get_wts(n_feat, cfg['n_hid'], 2, rng,
@@ -166,7 +167,7 @@ def objective_diva(params_array, experiment, human_data, stim_data, n_reps=50, s
     return mse_result['mse']
 
 
-def objective_gcm(params_array, experiment, human_data, stim_data, fit_on='all'):
+def objective_gcm(params_array, experiment, human_data, stim_data, fit_on='all', use_response_scaling=True):
     """Objective function for GCM optimization.
     
     Args:
@@ -175,6 +176,7 @@ def objective_gcm(params_array, experiment, human_data, stim_data, fit_on='all')
         human_data: dict from load_human_data()
         stim_data: dict from prepare_stimuli_for_models()
         fit_on: 'all' or 'train_only' - which items to compute MSE on
+        use_response_scaling: if False, disable phi (response scaling)
     
     Returns:
         MSE between model and human probabilities (lower is better)
@@ -188,7 +190,8 @@ def objective_gcm(params_array, experiment, human_data, stim_data, fit_on='all')
         gcm_params = gcm_singlecat.build_params(stim_data['train_stimuli'].shape[1],
                                                 w1, w2)
         probs = gcm_singlecat.response(gcm_params, stim_data['test_stimuli'],
-                                       stim_data['train_stimuli'], c, r, phi, threshold)
+                                       stim_data['train_stimuli'], c, r, phi, threshold,
+                                       use_response_scaling)
     else:
         c, r, phi, w1 = params_array
         w2 = 1 - w1
@@ -239,6 +242,7 @@ def fit_diva(experiment, method='cmaes', n_reps=50, seed=42, fit_on='all'):
     config = load_experiment_config(experiment)
     stim_data = prepare_stimuli_for_models(experiment)
     single_cat = is_single_category(experiment)
+    use_response_scaling = config.get('use_response_scaling', True)
     
     # Apply learning criterion (5/7 = 71.4%)
     learning_criterion = {'min_correct': 5, 'total_items': 7}
@@ -274,7 +278,7 @@ def fit_diva(experiment, method='cmaes', n_reps=50, seed=42, fit_on='all'):
                             for threshold in grid_threshold:
                                 params_array = [n_hid, lr, wr, beta, threshold]
                                 mse = objective_diva(params_array, experiment, human_data,
-                                                   stim_data, n_reps, seed, fit_on)
+                                                   stim_data, n_reps, seed, fit_on, use_response_scaling)
                                 if mse < best_mse:
                                     best_mse = mse
                                     best_params = {'n_hid': n_hid, 'lr': lr, 'wr': wr, 
@@ -283,7 +287,7 @@ def fit_diva(experiment, method='cmaes', n_reps=50, seed=42, fit_on='all'):
                         else:
                             params_array = [n_hid, lr, wr, beta]
                             mse = objective_diva(params_array, experiment, human_data,
-                                               stim_data, n_reps, seed, fit_on)
+                                               stim_data, n_reps, seed, fit_on, use_response_scaling)
                             if mse < best_mse:
                                 best_mse = mse
                                 best_params = {'n_hid': n_hid, 'lr': lr, 'wr': wr, 'beta': beta}
@@ -324,7 +328,7 @@ def fit_diva(experiment, method='cmaes', n_reps=50, seed=42, fit_on='all'):
         while not es.stop():
             solutions = es.ask()
             fitness = [objective_diva(x, experiment, human_data, stim_data,
-                                     n_reps, seed, fit_on) for x in solutions]
+                                     n_reps, seed, fit_on, use_response_scaling) for x in solutions]
             es.tell(solutions, fitness)
             
             # Update progress bar with current best fitness
@@ -378,7 +382,7 @@ def fit_diva(experiment, method='cmaes', n_reps=50, seed=42, fit_on='all'):
             pbar.update(1)
         
         result = minimize(objective_diva, x0,
-                         args=(experiment, human_data, stim_data, n_reps, seed, fit_on),
+                         args=(experiment, human_data, stim_data, n_reps, seed, fit_on, use_response_scaling),
                          method='Nelder-Mead', bounds=bounds,
                          callback=callback,
                          options={'maxiter': 200, 'disp': False})
@@ -431,7 +435,7 @@ def fit_diva(experiment, method='cmaes', n_reps=50, seed=42, fit_on='all'):
             
             x_test = diva_singlecat.encode(stim_data['test_stimuli'], 
                                           cfg.get('coding', 'pm1'))
-            probs = np.array([diva_singlecat.response(params, x, cfg) for x in x_test])
+            probs = np.array([diva_singlecat.response(params, x, cfg, use_response_scaling) for x in x_test])
         else:
             iw, ow = diva.get_wts(n_feat, cfg['n_hid'], 2, rng,
                                  cfg['wr'], 0.0, cfg.get('init', 'uniform'))
@@ -494,6 +498,7 @@ def fit_gcm(experiment, method='nelder-mead', seed=42, fit_on='all'):
     config = load_experiment_config(experiment)
     stim_data = prepare_stimuli_for_models(experiment)
     single_cat = is_single_category(experiment)
+    use_response_scaling = config.get('use_response_scaling', True)
     
     # Apply learning criterion (5/7 = 71.4%)
     learning_criterion = {'min_correct': 5, 'total_items': 7}
@@ -529,7 +534,7 @@ def fit_gcm(experiment, method='nelder-mead', seed=42, fit_on='all'):
                             for threshold in grid_threshold:
                                 params_array = [c, r, phi, w1, threshold]
                                 mse = objective_gcm(params_array, experiment, human_data, 
-                                                  stim_data, fit_on)
+                                                  stim_data, fit_on, use_response_scaling)
                                 if mse < best_mse:
                                     best_mse = mse
                                     best_params = {'c': c, 'r': r, 'phi': phi, 'w1': w1, 
@@ -538,7 +543,7 @@ def fit_gcm(experiment, method='nelder-mead', seed=42, fit_on='all'):
                         else:
                             params_array = [c, r, phi, w1]
                             mse = objective_gcm(params_array, experiment, human_data, 
-                                              stim_data, fit_on)
+                                              stim_data, fit_on, use_response_scaling)
                             if mse < best_mse:
                                 best_mse = mse
                                 best_params = {'c': c, 'r': r, 'phi': phi, 'w1': w1, 'w2': 1-w1}
@@ -576,7 +581,7 @@ def fit_gcm(experiment, method='nelder-mead', seed=42, fit_on='all'):
         
         while not es.stop():
             solutions = es.ask()
-            fitness = [objective_gcm(x, experiment, human_data, stim_data, fit_on)
+            fitness = [objective_gcm(x, experiment, human_data, stim_data, fit_on, use_response_scaling)
                       for x in solutions]
             es.tell(solutions, fitness)
             
@@ -633,7 +638,7 @@ def fit_gcm(experiment, method='nelder-mead', seed=42, fit_on='all'):
             pbar.update(1)
         
         result = minimize(objective_gcm, x0,
-                         args=(experiment, human_data, stim_data, fit_on),
+                         args=(experiment, human_data, stim_data, fit_on, use_response_scaling),
                          method='Nelder-Mead', bounds=bounds,
                          callback=callback,
                          options={'maxiter': 500, 'disp': False})
@@ -669,7 +674,7 @@ def fit_gcm(experiment, method='nelder-mead', seed=42, fit_on='all'):
         probs = gcm_singlecat.response(gcm_params, stim_data['test_stimuli'],
                                        stim_data['train_stimuli'],
                                        best_params['c'], best_params['r'], best_params['phi'],
-                                       best_params['threshold'])
+                                       best_params['threshold'], use_response_scaling)
     else:
         n_cat = 2
         exemplar_labels = np.eye(n_cat)[stim_data['train_labels']]

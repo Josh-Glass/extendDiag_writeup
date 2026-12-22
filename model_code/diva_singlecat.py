@@ -145,13 +145,14 @@ def trial(params, x, cfg):
              h, h_raw, ins, cfg['lr'], act_g)
 
 
-def compute_sse(params, x, cfg):
-    """Compute reconstruction error (SSE) for a stimulus.
+def compute_sse(params, x, cfg, use_response_scaling=True):
+    """Compute reconstruction error (SSE) for a stimulus with optional focusing.
     
     Args:
         params: {'iw': encoder, 'ow': decoder}
         x: input stimulus (already encoded)
         cfg: config dict
+        use_response_scaling: if False, beta is ignored (uniform weights)
     
     Returns:
         SSE (scalar) - lower means better reconstruction
@@ -163,33 +164,41 @@ def compute_sse(params, x, cfg):
     reconstruction, _, _, _ = forward(params['iw'], params['ow'], x, act, oact)
     target = decode_tgt(x, cfg['coding'], cfg['activation'], cfg['out_act'])
     
-    # Feature-weighted SSE (with focusing if beta > 0)
+    # Feature-weighted SSE (with focusing if beta > 0 and use_response_scaling=True)
     err = np.maximum((reconstruction - target) ** 2, 1e-7)
     
-    if cfg['beta'] > 0:
-        # Note: focusing requires comparing to something, but we only have one channel
-        # For single-category, focusing doesn't make sense in the same way
-        # We'll just use uniform weights
-        fw = np.ones(len(err)) / len(err)
+    if use_response_scaling and cfg['beta'] > 0:
+        # Focus on high-error features (adaptive weighting)
+        # Features with higher reconstruction error get MORE weight
+        # This makes the model more sensitive to features that violate the learned pattern
+        # 
+        # Interpretation: beta controls how much we penalize poorly-reconstructed features
+        # - beta = 0: uniform weights (all features equally important)
+        # - beta > 0: focus on high-error features (diagnostic of non-membership)
+        # - beta → ∞: only the worst-reconstructed feature matters
+        fw = err ** cfg['beta']
+        fw = fw / fw.sum()  # Normalize to sum to 1
     else:
+        # Uniform weights (no focusing)
         fw = np.ones(len(err)) / len(err)
     
     return (err * fw).sum()
 
 
-def response(params, x, cfg):
+def response(params, x, cfg, use_response_scaling=True):
     """Classify stimulus based on reconstruction error threshold.
     
     Args:
         params: {'iw': encoder, 'ow': decoder}
         x: input stimulus (already encoded)
         cfg: config dict (must include 'threshold')
+        use_response_scaling: if False, beta is ignored
     
     Returns:
         [p_notA, p_A] - probabilities for NotA and A categories
     """
     cfg = _cfg(cfg)
-    sse = compute_sse(params, x, cfg)
+    sse = compute_sse(params, x, cfg, use_response_scaling)
     
     # Threshold decision: SSE < threshold → A, else NotA
     if sse < cfg['threshold']:
@@ -198,7 +207,7 @@ def response(params, x, cfg):
         return np.array([1.0, 0.0])  # Classify as NotA
 
 
-def get_typicality(params, x, cfg):
+def get_typicality(params, x, cfg, use_response_scaling=True):
     """Get typicality rating based on reconstruction quality.
     
     Lower SSE = better reconstruction = more typical.
@@ -207,11 +216,12 @@ def get_typicality(params, x, cfg):
         params: {'iw': encoder, 'ow': decoder}
         x: input stimulus (already encoded)
         cfg: config dict
+        use_response_scaling: if False, beta is ignored
     
     Returns:
         typicality score (lower SSE = higher typicality)
     """
     cfg = _cfg(cfg)
-    sse = compute_sse(params, x, cfg)
+    sse = compute_sse(params, x, cfg, use_response_scaling)
     # Return negative SSE so higher values = more typical
     return -sse

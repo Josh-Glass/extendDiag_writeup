@@ -51,8 +51,8 @@ def pdist(a1, a2, r, **kwargs):
     return distances
 
 
-def compute_activation(model, inputs, exemplars, c, r, phi):
-    """Compute summed similarity activation to A exemplars.
+def compute_activation(model, inputs, exemplars, c, r, phi, use_response_scaling=True):
+    """Compute summed similarity activation to A exemplars with optional response scaling.
     
     Args:
         model: dict with 'attention_weights'
@@ -60,10 +60,11 @@ def compute_activation(model, inputs, exemplars, c, r, phi):
         exemplars: (n_train, n_features) A exemplars only
         c: specificity parameter
         r: distance metric (1 = city-block)
-        phi: response scaling
+        phi: response scaling (exponent on summed similarity)
+        use_response_scaling: if False, phi is ignored (set to 1.0)
     
     Returns:
-        (n_test,) array of activation scores
+        (n_test,) array of scaled activation scores
     """
     distances = pdist(inputs, exemplars, r, 
                      attention_weights=model['attention_weights'])
@@ -71,13 +72,23 @@ def compute_activation(model, inputs, exemplars, c, r, phi):
     # Similarity to each exemplar
     similarities = np.exp(-c * distances)
     
-    # Sum across exemplars, scale by phi
-    activation = phi * similarities.sum(axis=1)
+    # Sum across exemplars (this is S_A in standard GCM notation)
+    S_A = similarities.sum(axis=1)
     
-    return activation
+    # Apply response scaling via exponentiation (not multiplication)
+    # If use_response_scaling=False, effectively set phi=1.0 (no scaling)
+    if use_response_scaling:
+        # phi > 1: more deterministic (amplifies differences)
+        # phi < 1: less deterministic (compresses differences)
+        # phi = 1: no scaling
+        scaled_activation = S_A ** phi
+    else:
+        scaled_activation = S_A  # No scaling (equivalent to phi=1.0)
+    
+    return scaled_activation
 
 
-def response(model, inputs, exemplars, c, r, phi, threshold):
+def response(model, inputs, exemplars, c, r, phi, threshold, use_response_scaling=True):
     """Classify stimuli based on activation threshold.
     
     Args:
@@ -86,13 +97,14 @@ def response(model, inputs, exemplars, c, r, phi, threshold):
         exemplars: (n_train, n_features) A exemplars only
         c: specificity parameter
         r: distance metric (1 = city-block)
-        phi: response scaling
-        threshold: decision boundary
+        phi: response scaling (exponent on summed similarity)
+        threshold: decision boundary on scaled activation
+        use_response_scaling: if False, phi is ignored
     
     Returns:
         (n_test, 2) array of [p_notA, p_A] probabilities
     """
-    activation = compute_activation(model, inputs, exemplars, c, r, phi)
+    activation = compute_activation(model, inputs, exemplars, c, r, phi, use_response_scaling)
     
     # Threshold decision: activation > threshold → A, else NotA
     probs = np.zeros((len(inputs), 2))
@@ -102,7 +114,7 @@ def response(model, inputs, exemplars, c, r, phi, threshold):
     return probs
 
 
-def get_typicality(model, inputs, exemplars, c, r, phi):
+def get_typicality(model, inputs, exemplars, c, r, phi, use_response_scaling=True):
     """Get typicality ratings based on activation.
     
     Higher activation = more similar to A exemplars = more typical.
@@ -114,11 +126,12 @@ def get_typicality(model, inputs, exemplars, c, r, phi):
         c: specificity parameter
         r: distance metric (1 = city-block)
         phi: response scaling
+        use_response_scaling: if False, phi is ignored
     
     Returns:
         (n_test,) array of typicality scores
     """
-    return compute_activation(model, inputs, exemplars, c, r, phi)
+    return compute_activation(model, inputs, exemplars, c, r, phi, use_response_scaling)
 
 
 def build_params(num_features, w1, w2):

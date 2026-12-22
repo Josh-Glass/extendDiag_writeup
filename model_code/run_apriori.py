@@ -194,7 +194,7 @@ def train_diva(train_stimuli, train_labels, cfg, rng, n_epochs=32, single_catego
     return params
 
 
-def test_diva(params, test_stimuli, cfg, single_category=False):
+def test_diva(params, test_stimuli, cfg, single_category=False, use_response_scaling=True):
     """Get DIVA predictions on test items.
     
     Args:
@@ -202,20 +202,21 @@ def test_diva(params, test_stimuli, cfg, single_category=False):
         test_stimuli: (n_test, n_features) array
         cfg: DIVA config dict
         single_category: if True, use single-category autoencoder
+        use_response_scaling: if False, disable beta (focusing)
     
     Returns:
         (n_test, 2) array of category probabilities
     """
     if single_category:
         x_test = diva_singlecat.encode(test_stimuli, cfg.get('coding', 'pm1'))
-        probs = np.array([diva_singlecat.response(params, x, cfg) for x in x_test])
+        probs = np.array([diva_singlecat.response(params, x, cfg, use_response_scaling) for x in x_test])
     else:
         x_test = diva.encode(test_stimuli, cfg.get('coding', 'pm1'))
         probs = np.array([diva.response(params, x, cfg) for x in x_test])
     return probs
 
 
-def test_gcm(train_stimuli, train_labels, test_stimuli, params, single_category=False):
+def test_gcm(train_stimuli, train_labels, test_stimuli, params, single_category=False, use_response_scaling=True):
     """Get GCM predictions on test items.
     
     Args:
@@ -224,6 +225,7 @@ def test_gcm(train_stimuli, train_labels, test_stimuli, params, single_category=
         test_stimuli: (n_test, n_features) array
         params: dict with c, r, phi, w1, w2, and threshold (if single_category)
         single_category: if True, use single-category GCM
+        use_response_scaling: if False, disable phi (response scaling)
     
     Returns:
         (n_test, 2) array of category probabilities
@@ -234,7 +236,7 @@ def test_gcm(train_stimuli, train_labels, test_stimuli, params, single_category=
                                                 params['w1'], params['w2'])
         probs = gcm_singlecat.response(gcm_params, test_stimuli, train_stimuli,
                                        params['c'], params['r'], params['phi'],
-                                       params['threshold'])
+                                       params['threshold'], use_response_scaling)
     else:
         # Two-category GCM
         n_cat = 2
@@ -271,6 +273,7 @@ def run_apriori_diva(experiment, n_samples=500, n_reps=10, seed=42, force_archit
     # Load experiment data
     config = load_experiment_config(experiment)
     stim_data = prepare_stimuli_for_models(experiment)
+    use_response_scaling = config.get('use_response_scaling', True)
     
     # Determine architecture
     if force_architecture == 'single':
@@ -303,7 +306,7 @@ def run_apriori_diva(experiment, n_samples=500, n_reps=10, seed=42, force_archit
                               stim_data['train_labels'],
                               cfg, rng, single_category=single_cat)
             probs = test_diva(params, stim_data['test_stimuli'], cfg,
-                            single_category=single_cat)
+                            single_category=single_cat, use_response_scaling=use_response_scaling)
             rep_probs.append(probs)
         
         # Average across replications
@@ -345,6 +348,7 @@ def run_apriori_gcm(experiment, seed=42, force_architecture=None):
     # Load experiment data
     config = load_experiment_config(experiment)
     stim_data = prepare_stimuli_for_models(experiment)
+    use_response_scaling = config.get('use_response_scaling', True)
     
     # Determine architecture
     if force_architecture == 'single':
@@ -368,7 +372,8 @@ def run_apriori_gcm(experiment, seed=42, force_architecture=None):
                         stim_data['train_labels'],
                         stim_data['test_stimuli'],
                         param_set,
-                        single_category=single_cat)
+                        single_category=single_cat,
+                        use_response_scaling=use_response_scaling)
         
         # Store results (convert numpy types to Python types for JSON)
         param_set_json = {k: int(v) if isinstance(v, (np.integer, np.int64)) else float(v) 
