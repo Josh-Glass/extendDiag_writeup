@@ -1,0 +1,42 @@
+================================================================================
+MODEL FITTING SUMMARY
+================================================================================
+
+Experiment: EXP3_COND2
+Fit on: all
+Date: 2026-12-22 15:29:49
+
+--------------------------------------------------------------------------------
+DIVA RESULTS
+--------------------------------------------------------------------------------
+Optimization method: cmaes
+Best parameters: n_hid=2, lr=0.0500, wr=2.0000, beta=0.0000
+MSE (fit objective): 0.024447
+MSE (all items): 0.022252
+MSE (training items): 0.038647
+MSE (transfer items): 0.003124
+MSE (critical items): 0.003124
+
+--------------------------------------------------------------------------------
+GCM RESULTS
+--------------------------------------------------------------------------------
+Optimization method: nelder-mead
+Best parameters: c=3.8711, r=2.0000, phi=1.2108, w1=0.6017, w2=0.3983
+MSE (fit objective): 0.010677
+MSE (all items): 0.010677
+MSE (training items): 0.016137
+MSE (transfer items): 0.004306
+MSE (critical items): 0.004306
+
+--------------------------------------------------------------------------------
+MODEL COMPARISON
+--------------------------------------------------------------------------------
+Better fit (all items MSE): GCM
+MSE difference: 0.011575
+
+Interpretation:
+  GCM provides a better fit to human data, suggesting that
+  participants relied primarily on similarity to specific exemplars
+  rather than abstracting correlational structure.
+
+================================================================================

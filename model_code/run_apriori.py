@@ -255,7 +255,7 @@ def test_gcm(train_stimuli, train_labels, test_stimuli, params, single_category=
 # A PRIORI SIMULATION
 # ============================================================================
 
-def run_apriori_diva(experiment, n_samples=500, n_reps=10, seed=42, force_architecture=None):
+def run_apriori_diva(experiment, n_samples=500, n_reps=10, seed=42, force_architecture=None, use_response_scaling=None):
     """Run a priori DIVA simulations.
     
     Args:
@@ -264,16 +264,17 @@ def run_apriori_diva(experiment, n_samples=500, n_reps=10, seed=42, force_archit
         n_reps: number of replications per parameter set (DIVA is stochastic)
         seed: random seed
         force_architecture: 'single' or 'two' to override automatic detection, None for auto
+        use_response_scaling: if provided, override config default for phi/beta
     
     Returns:
         dict with results
     """
     rng = np.random.default_rng(seed)
     
-    # Load experiment data
-    config = load_experiment_config(experiment)
+    # Load experiment data with use_response_scaling override
+    config = load_experiment_config(experiment, use_response_scaling=use_response_scaling)
     stim_data = prepare_stimuli_for_models(experiment)
-    use_response_scaling = config.get('use_response_scaling', True)
+    use_response_scaling_flag = config.get('use_response_scaling', True)
     
     # Determine architecture
     if force_architecture == 'single':
@@ -306,7 +307,7 @@ def run_apriori_diva(experiment, n_samples=500, n_reps=10, seed=42, force_archit
                               stim_data['train_labels'],
                               cfg, rng, single_category=single_cat)
             probs = test_diva(params, stim_data['test_stimuli'], cfg,
-                            single_category=single_cat, use_response_scaling=use_response_scaling)
+                            single_category=single_cat, use_response_scaling=use_response_scaling_flag)
             rep_probs.append(probs)
         
         # Average across replications
@@ -334,21 +335,22 @@ def run_apriori_diva(experiment, n_samples=500, n_reps=10, seed=42, force_archit
     }
 
 
-def run_apriori_gcm(experiment, seed=42, force_architecture=None):
+def run_apriori_gcm(experiment, seed=42, force_architecture=None, use_response_scaling=None):
     """Run a priori GCM simulations (full grid).
     
     Args:
         experiment: 'exp2', 'exp3', 'exp3_cond1', or 'exp3_cond2'
         seed: random seed (for consistency, though GCM is deterministic)
         force_architecture: 'single' or 'two' to override automatic detection, None for auto
+        use_response_scaling: if provided, override config default for phi/beta
     
     Returns:
         dict with results
     """
-    # Load experiment data
-    config = load_experiment_config(experiment)
+    # Load experiment data with use_response_scaling override
+    config = load_experiment_config(experiment, use_response_scaling=use_response_scaling)
     stim_data = prepare_stimuli_for_models(experiment)
-    use_response_scaling = config.get('use_response_scaling', True)
+    use_response_scaling_flag = config.get('use_response_scaling', True)
     
     # Determine architecture
     if force_architecture == 'single':
@@ -373,7 +375,7 @@ def run_apriori_gcm(experiment, seed=42, force_architecture=None):
                         stim_data['test_stimuli'],
                         param_set,
                         single_category=single_cat,
-                        use_response_scaling=use_response_scaling)
+                        use_response_scaling=use_response_scaling_flag)
         
         # Store results (convert numpy types to Python types for JSON)
         param_set_json = {k: int(v) if isinstance(v, (np.integer, np.int64)) else float(v) 
@@ -401,7 +403,8 @@ def run_apriori_gcm(experiment, seed=42, force_architecture=None):
 # ============================================================================
 
 def visualize_apriori_combined(diva_results, gcm_results, experiment, output_dir,
-                               autoencoder_results=None, gcm_singlecat_results=None):
+                               autoencoder_results=None, gcm_singlecat_results=None,
+                               scaling_suffix=''):
     """Create Exp1-style visualization with models overlaid.
     
     Args:
@@ -411,6 +414,7 @@ def visualize_apriori_combined(diva_results, gcm_results, experiment, output_dir
         output_dir: where to save plots
         autoencoder_results: optional dict for single-channel DIVA
         gcm_singlecat_results: optional dict for single-category GCM
+        scaling_suffix: '_scaled' or '_noscale' for filename
     
     Returns:
         dict with summary statistics for text file
@@ -641,8 +645,8 @@ def visualize_apriori_combined(diva_results, gcm_results, experiment, output_dir
         
         models_str = '_'.join(available_models)
         
-        fig.savefig(output_path / f'apriori_combined_xvsy{suffix}_{models_str}.pdf', bbox_inches='tight')
-        fig.savefig(output_path / f'apriori_combined_xvsy{suffix}_{models_str}.png', dpi=300, bbox_inches='tight')
+        fig.savefig(output_path / f'apriori_combined_xvsy{suffix}_{models_str}{scaling_suffix}.pdf', bbox_inches='tight')
+        fig.savefig(output_path / f'apriori_combined_xvsy{suffix}_{models_str}{scaling_suffix}.png', dpi=300, bbox_inches='tight')
         plt.close()
         
         # summary was already built in the first loop above
@@ -700,8 +704,8 @@ def visualize_apriori_combined(diva_results, gcm_results, experiment, output_dir
         
         output_path = Path(output_dir)
         output_path.mkdir(parents=True, exist_ok=True)
-        fig.savefig(output_path / 'apriori_combined_critical.pdf', bbox_inches='tight')
-        fig.savefig(output_path / 'apriori_combined_critical.png', dpi=300, bbox_inches='tight')
+        fig.savefig(output_path / f'apriori_combined_critical{scaling_suffix}.pdf', bbox_inches='tight')
+        fig.savefig(output_path / f'apriori_combined_critical{scaling_suffix}.png', dpi=300, bbox_inches='tight')
         plt.close()
         
         summary = {
@@ -719,7 +723,7 @@ def visualize_apriori_combined(diva_results, gcm_results, experiment, output_dir
     return summary
 
 
-def save_apriori_summary(diva_results, gcm_results, summary_stats, experiment, output_dir):
+def save_apriori_summary(diva_results, gcm_results, summary_stats, experiment, output_dir, scaling_suffix=''):
     """Save text file with simulation methods and results.
     
     Args:
@@ -728,13 +732,14 @@ def save_apriori_summary(diva_results, gcm_results, summary_stats, experiment, o
         summary_stats: dict from visualize_apriori_combined
         experiment: 'exp2' or 'exp3'
         output_dir: where to save
+        scaling_suffix: '_scaled' or '_noscale' for filename
     """
     from datetime import datetime
     
     output_path = Path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
     
-    with open(output_path / 'apriori_summary.txt', 'w') as f:
+    with open(output_path / f'apriori_summary{scaling_suffix}.txt', 'w') as f:
         f.write("=" * 80 + "\n")
         f.write("A PRIORI MODEL SIMULATIONS SUMMARY\n")
         f.write("=" * 80 + "\n\n")
@@ -846,6 +851,8 @@ def main():
                        help='Random seed')
     parser.add_argument('--output_dir', type=str, default=None,
                        help='Output directory (default: {experiment}_data/modeling/apriori)')
+    parser.add_argument('--use_response_scaling', action='store_true',
+                       help='Include phi (GCM) and beta (DIVA) response scaling parameters')
     
     args = parser.parse_args()
     
@@ -865,12 +872,19 @@ def main():
             exp_dir = 'globloc_data'
         args.output_dir = f'{exp_dir}/modeling/apriori'
     
+    # Load config with use_response_scaling override
+    config = load_experiment_config(args.experiment, use_response_scaling=args.use_response_scaling)
+    
     # Run simulations
     print(f"\nRunning a priori simulations for {args.experiment}...")
-    print(f"Models to run: {', '.join(models_to_run)}\n")
+    print(f"Models to run: {', '.join(models_to_run)}")
+    print(f"Response scaling (phi/beta): {'ENABLED' if config['use_response_scaling'] else 'DISABLED'}\n")
     
     results = {}
     single_cat = is_single_category(args.experiment)
+    
+    # Determine filename suffix based on scaling
+    scaling_suffix = '_scaled' if config['use_response_scaling'] else '_noscale'
     
     # Run DIVA (two-channel) - force two-channel architecture
     if 'diva' in models_to_run:
@@ -879,9 +893,10 @@ def main():
         print(f"{'='*80}")
         results['diva'] = run_apriori_diva(args.experiment, args.n_samples, 
                                           args.n_reps, args.seed,
-                                          force_architecture='two')
+                                          force_architecture='two',
+                                          use_response_scaling=config['use_response_scaling'])
         save_results(results['diva'], args.experiment, args.output_dir,
-                    'apriori_diva')
+                    f'apriori_diva{scaling_suffix}')
     
     # Run Autoencoder (single-channel)
     if 'autoencoder' in models_to_run:
@@ -890,9 +905,10 @@ def main():
         print(f"{'='*80}")
         results['autoencoder'] = run_apriori_diva(args.experiment, args.n_samples,
                                                   args.n_reps, args.seed,
-                                                  force_architecture='single')
+                                                  force_architecture='single',
+                                                  use_response_scaling=config['use_response_scaling'])
         save_results(results['autoencoder'], args.experiment, args.output_dir,
-                    'apriori_autoencoder')
+                    f'apriori_autoencoder{scaling_suffix}')
     
     # Run GCM (two-category) - force two-category architecture
     if 'gcm' in models_to_run:
@@ -900,9 +916,10 @@ def main():
         print(f"Running GCM simulation (two-category)...")
         print(f"{'='*80}")
         results['gcm'] = run_apriori_gcm(args.experiment, args.seed,
-                                        force_architecture='two')
+                                        force_architecture='two',
+                                        use_response_scaling=config['use_response_scaling'])
         save_results(results['gcm'], args.experiment, args.output_dir,
-                    'apriori_gcm')
+                    f'apriori_gcm{scaling_suffix}')
     
     # Run GCM single-category
     if 'gcm_singlecat' in models_to_run:
@@ -910,9 +927,10 @@ def main():
         print(f"Running GCM simulation (single-category)...")
         print(f"{'='*80}")
         results['gcm_singlecat'] = run_apriori_gcm(args.experiment, args.seed,
-                                                   force_architecture='single')
+                                                   force_architecture='single',
+                                                   use_response_scaling=config['use_response_scaling'])
         save_results(results['gcm_singlecat'], args.experiment, args.output_dir,
-                    'apriori_gcm_singlecat')
+                    f'apriori_gcm_singlecat{scaling_suffix}')
     
     # Create combined visualization if we have at least DIVA and GCM results
     if 'diva' in results and 'gcm' in results:
@@ -928,10 +946,11 @@ def main():
             results['diva'], results['gcm'],
             args.experiment, args.output_dir,
             autoencoder_results=autoencoder_res,
-            gcm_singlecat_results=gcm_singlecat_res
+            gcm_singlecat_results=gcm_singlecat_res,
+            scaling_suffix=scaling_suffix
         )
         save_apriori_summary(results['diva'], results['gcm'], summary_stats,
-                           args.experiment, args.output_dir)
+                           args.experiment, args.output_dir, scaling_suffix)
     elif len(results) == 1:
         print(f"\nOnly one model run - skipping comparison visualization")
     else:

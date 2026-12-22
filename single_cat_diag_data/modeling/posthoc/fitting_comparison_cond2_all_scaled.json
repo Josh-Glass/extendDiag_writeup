@@ -1,0 +1,42 @@
+{
+  "metadata": {
+    "experiment": "exp3_cond2",
+    "timestamp": "2026-12-22T15:29:49.055743",
+    "filename": "fitting_comparison_cond2_all_scaled"
+  },
+  "results": {
+    "diva": {
+      "mse_fit": 0.02444688176464306,
+      "mse_all": 0.02225200481677932,
+      "mse_train": 0.038647481733398555,
+      "mse_critical": 0.0031239484140568713,
+      "mse_transfer": 0.0031239484140568713,
+      "best_params": {
+        "n_hid": 2,
+        "lr": 0.05000000000000069,
+        "wr": 1.9999999999976728,
+        "beta": 6.096937943070514e-12
+      },
+      "method": "cmaes",
+      "fit_on": "all"
+    },
+    "gcm": {
+      "mse_fit": 0.010676543733660044,
+      "mse_all": 0.010676543733660044,
+      "mse_train": 0.01613736238446694,
+      "mse_critical": 0.004305588641052002,
+      "mse_transfer": 0.004305588641052002,
+      "best_params": {
+        "c": 3.8711392530458375,
+        "r": 1.999999998362108,
+        "phi": 1.2107717163906033,
+        "w1": 0.6016852117929414,
+        "w2": 0.39831478820705857
+      },
+      "method": "nelder-mead",
+      "fit_on": "all"
+    },
+    "winner": "GCM",
+    "mse_difference": 0.011575461083119276
+  }
+}

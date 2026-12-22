@@ -223,7 +223,7 @@ def objective_gcm(params_array, experiment, human_data, stim_data, fit_on='all',
 # FITTING FUNCTIONS
 # ============================================================================
 
-def fit_diva(experiment, method='cmaes', n_reps=50, seed=42, fit_on='all'):
+def fit_diva(experiment, method='cmaes', n_reps=50, seed=42, fit_on='all', use_response_scaling=False):
     """Optimize DIVA parameters to fit human data.
     
     Args:
@@ -232,17 +232,19 @@ def fit_diva(experiment, method='cmaes', n_reps=50, seed=42, fit_on='all'):
         n_reps: replications per parameter evaluation
         seed: random seed
         fit_on: 'all' or 'train_only' - which items to fit to
+        use_response_scaling: if True, include beta (feature focusing) as free parameter
     
     Returns:
         dict with best_params, mse, predictions, method info
     """
     print(f"\nFitting DIVA to {experiment} using {method}...")
+    print(f"Response scaling (beta): {'ENABLED' if use_response_scaling else 'DISABLED'}")
     
-    # Load data
-    config = load_experiment_config(experiment)
+    # Load data with use_response_scaling override
+    config = load_experiment_config(experiment, use_response_scaling=use_response_scaling)
     stim_data = prepare_stimuli_for_models(experiment)
     single_cat = is_single_category(experiment)
-    use_response_scaling = config.get('use_response_scaling', True)
+    use_response_scaling_flag = config.get('use_response_scaling', True)
     
     # Apply learning criterion (5/7 = 71.4%)
     learning_criterion = {'min_correct': 5, 'total_items': 7}
@@ -480,7 +482,7 @@ def fit_diva(experiment, method='cmaes', n_reps=50, seed=42, fit_on='all'):
     }
 
 
-def fit_gcm(experiment, method='nelder-mead', seed=42, fit_on='all'):
+def fit_gcm(experiment, method='nelder-mead', seed=42, fit_on='all', use_response_scaling=False):
     """Optimize GCM parameters to fit human data.
     
     Args:
@@ -488,17 +490,19 @@ def fit_gcm(experiment, method='nelder-mead', seed=42, fit_on='all'):
         method: 'nelder-mead', 'cmaes', or 'grid'
         seed: random seed
         fit_on: 'all' or 'train_only' - which items to fit to
+        use_response_scaling: if True, include phi (response scaling) as free parameter
     
     Returns:
         dict with best_params, mse, predictions, method info
     """
     print(f"\nFitting GCM to {experiment} using {method}...")
+    print(f"Response scaling (phi): {'ENABLED' if use_response_scaling else 'DISABLED'}")
     
-    # Load data
-    config = load_experiment_config(experiment)
+    # Load data with use_response_scaling override
+    config = load_experiment_config(experiment, use_response_scaling=use_response_scaling)
     stim_data = prepare_stimuli_for_models(experiment)
     single_cat = is_single_category(experiment)
-    use_response_scaling = config.get('use_response_scaling', True)
+    use_response_scaling_flag = config.get('use_response_scaling', True)
     
     # Apply learning criterion (5/7 = 71.4%)
     learning_criterion = {'min_correct': 5, 'total_items': 7}
@@ -970,6 +974,8 @@ def main():
                        help='Random seed')
     parser.add_argument('--output_dir', type=str, default=None,
                        help='Output directory (default: {experiment}_data/modeling/posthoc)')
+    parser.add_argument('--use_response_scaling', action='store_true',
+                       help='Enable response scaling (beta for DIVA, phi for GCM)')
     
     args = parser.parse_args()
     
@@ -986,6 +992,9 @@ def main():
     # Set default methods if not specified
     diva_method = args.method if args.method else 'cmaes'
     gcm_method = args.method if args.method else 'nelder-mead'
+    
+    # Determine scaling suffix for filenames
+    scaling_suffix = '_scaled' if args.use_response_scaling else '_noscale'
     
     # Loop over fit_on options
     fit_on_options = ['all', 'train_only']
@@ -1018,26 +1027,27 @@ def main():
             if 'diva' in args.models:
                 diva_results = fit_diva(exp, method=diva_method,
                                        n_reps=args.n_reps, seed=args.seed,
-                                       fit_on=fit_on)
-                # Include condition and fit_on in filename
+                                       fit_on=fit_on, use_response_scaling=args.use_response_scaling)
+                # Include condition, fit_on, and scaling in filename
                 cond_suffix = exp.split('_')[-1] if 'cond' in exp else ''
-                filename = f'fitting_diva_{cond_suffix}_{fit_on}' if cond_suffix else f'fitting_diva_{fit_on}'
+                filename = f'fitting_diva_{cond_suffix}_{fit_on}{scaling_suffix}' if cond_suffix else f'fitting_diva_{fit_on}{scaling_suffix}'
                 save_results(diva_results, exp, output_dir, filename)
             
             if 'gcm' in args.models:
                 gcm_results = fit_gcm(exp, method=gcm_method,
-                                     seed=args.seed, fit_on=fit_on)
-                # Include condition and fit_on in filename
+                                     seed=args.seed, fit_on=fit_on,
+                                     use_response_scaling=args.use_response_scaling)
+                # Include condition, fit_on, and scaling in filename
                 cond_suffix = exp.split('_')[-1] if 'cond' in exp else ''
-                filename = f'fitting_gcm_{cond_suffix}_{fit_on}' if cond_suffix else f'fitting_gcm_{fit_on}'
+                filename = f'fitting_gcm_{cond_suffix}_{fit_on}{scaling_suffix}' if cond_suffix else f'fitting_gcm_{fit_on}{scaling_suffix}'
                 save_results(gcm_results, exp, output_dir, filename)
             
             # Compare models if both were fit
             if diva_results and gcm_results:
                 comparison = compare_models(diva_results, gcm_results, exp, output_dir)
-                # Include condition and fit_on in filename
+                # Include condition, fit_on, and scaling in filename
                 cond_suffix = exp.split('_')[-1] if 'cond' in exp else ''
-                filename = f'fitting_comparison_{cond_suffix}_{fit_on}' if cond_suffix else f'fitting_comparison_{fit_on}'
+                filename = f'fitting_comparison_{cond_suffix}_{fit_on}{scaling_suffix}' if cond_suffix else f'fitting_comparison_{fit_on}{scaling_suffix}'
                 save_results(comparison, exp, output_dir, filename)
     
     print("\n" + "="*80)

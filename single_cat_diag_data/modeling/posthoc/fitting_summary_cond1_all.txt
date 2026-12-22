@@ -1,0 +1,42 @@
+================================================================================
+MODEL FITTING SUMMARY
+================================================================================
+
+Experiment: EXP3_COND1
+Fit on: all
+Date: 2026-12-22 15:15:34
+
+--------------------------------------------------------------------------------
+DIVA RESULTS
+--------------------------------------------------------------------------------
+Optimization method: cmaes
+Best parameters: n_hid=2, lr=0.0637, wr=1.9929, beta=0.0824, threshold=0.5454
+MSE (fit objective): 0.322425
+MSE (all items): 0.332027
+MSE (training items): 0.765206
+MSE (transfer items): 0.079338
+MSE (critical items): 0.079338
+
+--------------------------------------------------------------------------------
+GCM RESULTS
+--------------------------------------------------------------------------------
+Optimization method: nelder-mead
+Best parameters: c=5.2500, r=1.5000, phi=5.2500, w1=0.5000, w2=0.5000, threshold=5.0000
+MSE (fit objective): 0.502673
+MSE (all items): 0.502673
+MSE (training items): 0.765206
+MSE (transfer items): 0.349528
+MSE (critical items): 0.349528
+
+--------------------------------------------------------------------------------
+MODEL COMPARISON
+--------------------------------------------------------------------------------
+Better fit (all items MSE): DIVA
+MSE difference: 0.170646
+
+Interpretation:
+  DIVA provides a better fit to human data, suggesting that
+  participants extracted and utilized the correlational structure
+  in the category (coherence-based learning).
+
+================================================================================

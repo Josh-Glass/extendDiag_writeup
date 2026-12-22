@@ -19,11 +19,12 @@ from datetime import datetime
 # EXPERIMENT CONFIGURATIONS
 # ============================================================================
 
-def load_experiment_config(experiment):
+def load_experiment_config(experiment, use_response_scaling=None):
     """Load experiment-specific configuration.
     
     Args:
         experiment: 'exp2' (globloc), 'exp3_cond1' (generative), or 'exp3_cond2' (classification)
+        use_response_scaling: if provided, overrides default setting for phi/beta
     
     Returns:
         dict with keys:
@@ -35,9 +36,10 @@ def load_experiment_config(experiment):
             - n_categories: number of categories
             - category_labels: list of category names
             - condition: condition number (for exp3)
+            - use_response_scaling: whether to use phi/beta parameters
     """
     if experiment == 'exp3_cond1':
-        return {
+        config = {
             'train_data_path': 'single_cat_diag_data/condition_1_trainPhase.csv',
             'test_data_path': 'single_cat_diag_data/condition_1_testPhase.csv',
             'use_response_scaling': False,  # Disable phi and beta for a priori
@@ -67,9 +69,15 @@ def load_experiment_config(experiment):
             'category_labels': ['a'],
             'condition': 1
         }
+        
+        # Allow command-line override of use_response_scaling
+        if use_response_scaling is not None:
+            config['use_response_scaling'] = use_response_scaling
+        
+        return config
     
     elif experiment == 'exp3_cond2':
-        return {
+        config = {
             'train_data_path': 'single_cat_diag_data/condition_2_trainPhase.csv',
             'test_data_path': 'single_cat_diag_data/condition_2_testPhase.csv',
             'use_response_scaling': False,  # Disable phi and beta for a priori
@@ -103,13 +111,20 @@ def load_experiment_config(experiment):
             'category_labels': ['a', 'NotA'],  # As used in data files
             'condition': 2
         }
+        
+        # Allow command-line override of use_response_scaling
+        if use_response_scaling is not None:
+            config['use_response_scaling'] = use_response_scaling
+        
+        return config
     
     elif experiment == 'exp3':
         # Default to condition 2 for backward compatibility
-        return load_experiment_config('exp3_cond2')
+        config = load_experiment_config('exp3_cond2', use_response_scaling=use_response_scaling)
+        return config
     
     elif experiment == 'exp2':
-        return {
+        config = {
             'train_data_path': 'globloc_data/trainPhase.csv',
             'test_data_path': 'globloc_data/testPhase.csv',
             'use_response_scaling': False,  # Disable phi and beta for a priori
@@ -132,6 +147,12 @@ def load_experiment_config(experiment):
             'n_categories': 2,
             'category_labels': ['Alpha', 'Beta']
         }
+        
+        # Allow command-line override of use_response_scaling
+        if use_response_scaling is not None:
+            config['use_response_scaling'] = use_response_scaling
+        
+        return config
     
     else:
         raise ValueError(f"Unknown experiment: {experiment}. Use 'exp2' or 'exp3'.")

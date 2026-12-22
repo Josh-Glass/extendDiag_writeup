@@ -1,0 +1,44 @@
+{
+  "metadata": {
+    "experiment": "exp3_cond1",
+    "timestamp": "2026-12-22T15:33:25.006031",
+    "filename": "fitting_comparison_cond1_train_only_scaled"
+  },
+  "results": {
+    "diva": {
+      "mse_fit": 0.18479218749999998,
+      "mse_all": 0.28791875,
+      "mse_train": 0.1823029017857143,
+      "mse_critical": 0.3495279947916667,
+      "mse_transfer": 0.3495279947916667,
+      "best_params": {
+        "n_hid": 7,
+        "lr": 0.050927037544123234,
+        "wr": 0.5017790407402799,
+        "beta": 2.809588607790811,
+        "threshold": 0.010027623118421715
+      },
+      "method": "cmaes",
+      "fit_on": "train_only"
+    },
+    "gcm": {
+      "mse_fit": 0.7652064732142857,
+      "mse_all": 0.502672697368421,
+      "mse_train": 0.7652064732142857,
+      "mse_critical": 0.3495279947916667,
+      "mse_transfer": 0.3495279947916667,
+      "best_params": {
+        "c": 5.25,
+        "r": 1.5,
+        "phi": 5.25,
+        "w1": 0.5,
+        "w2": 0.5,
+        "threshold": 5.0
+      },
+      "method": "nelder-mead",
+      "fit_on": "train_only"
+    },
+    "winner": "DIVA",
+    "mse_difference": 0.21475394736842102
+  }
+}
